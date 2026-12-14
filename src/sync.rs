@@ -49,6 +49,8 @@ pub async fn publish(apps: &[AppView], generated_dir: Option<&Path>) -> AppResul
     tokio::fs::create_dir_all(&staging)
         .await
         .map_err(internal)?;
+    // 入口脚本与这里都尝试将 staging 设为 0777；这里失败只记 debug 并继续。
+    share_dir(&staging);
     write_atomic(&staging.join("upstreams.conf"), &upstreams).await?;
     write_atomic(&staging.join("locations.conf"), &locations).await?;
     let ready = serde_json::json!({
@@ -109,6 +111,36 @@ async fn write_atomic(path: &Path, body: &str) -> AppResult<()> {
     let tmp = path.with_extension("tmp");
     tokio::fs::write(&tmp, body).await.map_err(internal)?;
     tokio::fs::rename(&tmp, path).await.map_err(internal)?;
+    // 冒烟在宿主上改写 staging。文件属主是容器用户，要做成任何人可写。
+    share_file(path)?;
+    Ok(())
+}
+
+fn share_dir(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        match std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777)) {
+            Ok(()) => {}
+            Err(error) => tracing::debug!(%error, "staging 目录权限未改"),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
+fn share_file(path: &Path) -> AppResult<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666)).map_err(internal)?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
     Ok(())
 }
 
