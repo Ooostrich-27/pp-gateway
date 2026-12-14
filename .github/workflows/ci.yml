@@ -81,7 +81,7 @@ jobs:
         run: cargo build --locked --release --target x86_64-unknown-linux-musl
 
       - name: 安装 Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
