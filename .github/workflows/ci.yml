@@ -60,7 +60,7 @@ jobs:
           sudo apt-get install -y musl-tools
 
       - name: 安装 Rust
-        uses: dtolnay/rust-toolchain@1.100.1
+        uses: dtolnay/rust-toolchain@1.120.0
         with:
           components: rustfmt, clippy
           targets: x86_64-unknown-linux-musl
