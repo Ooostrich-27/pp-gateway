@@ -49,7 +49,7 @@ pub async fn publish(apps: &[AppView], generated_dir: Option<&Path>) -> AppResul
     tokio::fs::create_dir_all(&staging)
         .await
         .map_err(internal)?;
-    // 入口脚本把 staging 做成 1777。目录可能属于 Nginx 用户，改不了就继续。
+    // 入口脚本与这里都尝试将 staging 设为 0777；这里失败只记 debug 并继续。
     share_dir(&staging);
     write_atomic(&staging.join("upstreams.conf"), &upstreams).await?;
     write_atomic(&staging.join("locations.conf"), &locations).await?;
@@ -120,7 +120,7 @@ fn share_dir(path: &Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        match std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o1777)) {
+        match std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o777)) {
             Ok(()) => {}
             Err(error) => tracing::debug!(%error, "staging 目录权限未改"),
         }

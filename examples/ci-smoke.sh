@@ -48,6 +48,16 @@ want() {
   return 1
 }
 
+overwrite() {
+  local dest=$1
+  local body=$2
+  if printf '%s\n' "$body" 2>/dev/null > "$dest"; then
+    return 0
+  fi
+  rm -f "$dest"
+  printf '%s\n' "$body" > "$dest"
+}
+
 json() {
   curl -sS -H "Origin: ${ORIGIN}" -H "Content-Type: application/json" "$@"
 }
@@ -132,24 +142,37 @@ sleep 2
 revoked=$(curl -sS -o /dev/null -w "%{http_code}" -b "$COOKIE_JAR" "${BASE}/alpha/")
 expect_code "$revoked" 403
 
-mkdir -p "$GEN/staging" "$GEN.bak"
+mkdir -p "$GEN/staging"
 cp -f "$GEN/upstreams.conf" "$GEN/upstreams.conf.keep"
 cp -f "$GEN/locations.conf" "$GEN/locations.conf.keep"
-printf 'this is not nginx;\n' > "$GEN/staging/upstreams.conf"
-printf 'location { broken\n' > "$GEN/staging/locations.conf"
-printf '{"generation":"bad-ci","app_count":0,"written_at":0}\n' > "$GEN/staging/READY.json"
+overwrite "$GEN/staging/upstreams.conf" 'this is not nginx;'
+overwrite "$GEN/staging/locations.conf" 'location { broken'
+overwrite "$GEN/staging/READY.json" '{"generation":"bad-ci","app_count":0,"written_at":0}'
 
 bad_ok=0
-for _ in $(seq 1 20); do
-  if grep -q '"generation":"bad-ci"' "$GEN/status.json" 2>/dev/null; then
-    grep -q '"ok":false' "$GEN/status.json"
+for _ in $(seq 1 40); do
+  if grep -q '"generation":"bad-ci"' "$GEN/status.json" 2>/dev/null \
+    && grep -q '"ok":false' "$GEN/status.json"; then
     bad_ok=1
     break
   fi
   sleep 0.5
 done
-test "$bad_ok" = "1"
-cmp -s "$GEN/upstreams.conf" "$GEN/upstreams.conf.keep"
-cmp -s "$GEN/locations.conf" "$GEN/locations.conf.keep"
+if [ "$bad_ok" != "1" ]; then
+  echo "坏配置没有被拒绝" >&2
+  echo "--- status.json ---" >&2
+  cat "$GEN/status.json" >&2 || true
+  echo "--- staging ---" >&2
+  ls -l "$GEN/staging" >&2 || true
+  exit 1
+fi
+if ! cmp -s "$GEN/upstreams.conf" "$GEN/upstreams.conf.keep"; then
+  echo "坏配置改动了正在使用的 upstreams.conf" >&2
+  exit 1
+fi
+if ! cmp -s "$GEN/locations.conf" "$GEN/locations.conf.keep"; then
+  echo "坏配置改动了正在使用的 locations.conf" >&2
+  exit 1
+fi
 
 echo "smoke ok"

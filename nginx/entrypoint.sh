@@ -37,7 +37,8 @@ esac
 
 mkdir -p "$STAGING" "$LIVE" "$LIVE.bak" /var/cache/nginx/pp_gateway /tmp
 # 鉴权进程是另一个 uid。目录可能不是 Nginx 用户建的，改不了就沿用已有权限。
-chmod 1777 "$STAGING" || true
+# 不要加粘滞位。粘滞位下，宿主覆盖不了容器写下的文件。
+chmod 0777 "$STAGING" || true
 touch "$LIVE/upstreams.conf" "$LIVE/locations.conf"
 chmod 644 "$LIVE/upstreams.conf" "$LIVE/locations.conf" || true
 
