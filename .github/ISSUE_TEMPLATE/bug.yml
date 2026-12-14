@@ -1,0 +1,30 @@
+name: 缺陷
+description: 门禁、路由、洞察或部署出了问题
+title: "[缺陷] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么
+      description: 用一两段话说清楚。不要贴令牌、密码、cookie。
+    validations:
+      required: true
+  - type: textarea
+    id: expect
+    attributes:
+      label: 你期望怎样
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      placeholder: git 标签或提交
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: 接入方式
+      description: 宿主 Nginx 怎么转到 8080、原型听哪个端口。不要贴完整 conf 里的令牌。

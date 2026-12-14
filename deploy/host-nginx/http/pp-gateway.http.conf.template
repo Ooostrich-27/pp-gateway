@@ -1,0 +1,7 @@
+# 放进宿主 Nginx 的 http { }。保存为 pp-gateway.http.conf。
+# 产品 Nginx 只听 127.0.0.1:8080。
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}

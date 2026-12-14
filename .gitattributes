@@ -1,0 +1,23 @@
+# 文本用 LF。woff2 / png 保持二进制。
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.rs text eol=lf
+*.jsx text eol=lf
+*.js text eol=lf
+*.toml text eol=lf
+*.template text eol=lf
+*.conf text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+.env.example text eol=lf
+Dockerfile text eol=lf
+Dockerfile.* text eol=lf
+Cargo.lock text eol=lf
+
+*.woff2 binary
+*.png binary

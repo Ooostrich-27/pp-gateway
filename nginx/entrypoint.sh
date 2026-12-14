@@ -1,0 +1,100 @@
+#!/bin/sh
+set -eu
+
+GEN="${NGINX_GENERATED_DIR:-/etc/nginx/generated}"
+STAGING="$GEN/staging"
+LIVE="$GEN"
+TOKEN="${INTERNAL_AUTH_TOKEN:-}"
+CACHE="${AUTHZ_OK_CACHE_SECONDS:-1}"
+CONF=/tmp/nginx.conf
+
+umask 022
+
+case "$TOKEN" in
+  '' | replace-me* | changeme* | *example*)
+    echo "INTERNAL_AUTH_TOKEN is missing or still a placeholder" >&2
+    exit 1
+    ;;
+esac
+if [ "${#TOKEN}" -lt 16 ]; then
+  echo "INTERNAL_AUTH_TOKEN must be at least 16 characters" >&2
+  exit 1
+fi
+case "$CACHE" in
+  '' | *[!0-9]*)
+    echo "AUTHZ_OK_CACHE_SECONDS must be a number" >&2
+    exit 1
+    ;;
+esac
+# 与 Rust 相同：放行缓存最多 5 秒。只接受一位数字，避免把 08 当成八进制。
+case "$CACHE" in
+  0|1|2|3|4|5) ;;
+  *)
+    echo "AUTHZ_OK_CACHE_SECONDS 不能大于 5" >&2
+    exit 1
+    ;;
+esac
+
+mkdir -p "$STAGING" "$LIVE" "$LIVE.bak" /var/cache/nginx/pp_gateway /tmp
+touch "$LIVE/upstreams.conf" "$LIVE/locations.conf"
+chmod 644 "$LIVE/upstreams.conf" "$LIVE/locations.conf" || true
+
+awk -v token="$TOKEN" -v cache="$CACHE" '
+  {
+    line = $0
+    gsub(/X-Internal-Token "replace-me"/, "X-Internal-Token \"" token "\"", line)
+    gsub(/proxy_cache_valid 200 1s/, "proxy_cache_valid 200 " cache "s", line)
+    print line
+  }
+' /etc/nginx/nginx.conf.template > "$CONF"
+chmod 640 "$CONF"
+
+copy_live() {
+  cp "$STAGING/upstreams.conf" "$LIVE/upstreams.conf"
+  cp "$STAGING/locations.conf" "$LIVE/locations.conf"
+  chmod 644 "$LIVE/upstreams.conf" "$LIVE/locations.conf" || true
+}
+
+reload_once() {
+  if [ ! -f "$STAGING/READY.json" ]; then
+    return 0
+  fi
+  generation=$(sed -n 's/.*"generation": *"\([^"]*\)".*/\1/p' "$STAGING/READY.json" | head -n 1)
+  [ -n "$generation" ] || return 0
+  if [ -f "$LIVE/status.json" ]; then
+    current=$(sed -n 's/.*"generation": *"\([^"]*\)".*/\1/p' "$LIVE/status.json" | head -n 1)
+    ok=$(sed -n 's/.*"ok": *\([a-z]*\).*/\1/p' "$LIVE/status.json" | head -n 1)
+    # 同一代并且上次已经成功才跳过。ok 为 false 时再跑 nginx -t。
+    if [ "$current" = "$generation" ] && [ "$ok" = "true" ]; then
+      return 0
+    fi
+  fi
+  cp -f "$LIVE/upstreams.conf" "$LIVE.bak/upstreams.conf"
+  cp -f "$LIVE/locations.conf" "$LIVE.bak/locations.conf"
+  copy_live
+  if nginx -t -c "$CONF"; then
+    nginx -s reload -c "$CONF"
+    printf '{"generation":"%s","ok":true}\n' "$generation" > "$LIVE/status.json"
+  else
+    cp -f "$LIVE.bak/upstreams.conf" "$LIVE/upstreams.conf"
+    cp -f "$LIVE.bak/locations.conf" "$LIVE/locations.conf"
+    printf '{"generation":"%s","ok":false,"error":"Nginx 没有接受这份配置"}\n' "$generation" > "$LIVE/status.json"
+  fi
+}
+
+nginx -c "$CONF"
+trap 'nginx -s quit -c "$CONF" 2>/dev/null || true; exit 0' TERM INT
+printf '{"generation":"boot","ok":true}\n' > "$LIVE/status.json"
+reload_once
+
+if command -v inotifywait >/dev/null 2>&1; then
+  while true; do
+    inotifywait -t 2 -e close_write,moved_to,create "$STAGING" >/dev/null 2>&1 || true
+    reload_once
+  done
+else
+  while true; do
+    sleep 1
+    reload_once
+  done
+fi

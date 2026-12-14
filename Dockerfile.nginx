@@ -1,0 +1,22 @@
+FROM node:22-alpine AS portal
+WORKDIR /portal
+COPY portal/package.json portal/package-lock.json ./
+RUN npm ci
+COPY portal/ ./
+RUN npm run build
+
+FROM nginx:1.27-alpine
+RUN apk add --no-cache inotify-tools \
+    && mkdir -p /var/cache/nginx/pp_gateway /etc/nginx/generated /var/www/portal /tmp \
+    && chown -R nginx:nginx /var/cache/nginx /var/log/nginx /etc/nginx /var/www/portal /tmp
+COPY nginx/nginx.conf /etc/nginx/nginx.conf.template
+COPY nginx/entrypoint.sh /entrypoint.sh
+COPY --from=portal /portal/dist /var/www/portal
+RUN chmod +x /entrypoint.sh \
+    && touch /etc/nginx/generated/upstreams.conf /etc/nginx/generated/locations.conf \
+    && chown nginx:nginx /etc/nginx/generated/upstreams.conf /etc/nginx/generated/locations.conf /entrypoint.sh /etc/nginx/nginx.conf.template
+USER nginx
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1
+ENTRYPOINT ["/entrypoint.sh"]

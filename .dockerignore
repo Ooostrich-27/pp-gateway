@@ -1,0 +1,11 @@
+.git
+.github
+target
+portal/node_modules
+portal/dist
+deploy/.env
+.env
+*.md
+docs
+examples
+agent-transcripts

@@ -1,0 +1,71 @@
+export const ACTION_LABELS = {
+  login_success: '登录',
+  login_failure: '登录失败',
+  logout: '登出',
+  authz_deny: '拒绝进入',
+  authz_allow: '放行',
+  route_reload_ok: '路由已同步',
+  route_reload_fail: '路由未同步',
+  register_failure: '注册失败',
+  register_success: '注册',
+  create_user: '新建用户',
+  update_profile: '更新资料',
+  set_status: '更改状态',
+  set_role: '更改角色',
+  delete_user: '删除用户',
+  revoke_sessions: '结束会话',
+  replace_grants: '覆盖授权',
+  grant: '授予',
+  revoke_grant: '收回',
+  create_app: '登记原型',
+  delete_app: '移除原型',
+  prune_events: '清理记录',
+};
+
+export const EVENT_ACTIONS = Object.keys(ACTION_LABELS);
+
+export const ACTION_TONES = {
+  login_success: 'sage',
+  login_failure: 'clay',
+  logout: 'muted',
+  authz_deny: 'clay',
+  authz_allow: 'sage',
+  route_reload_ok: 'sage',
+  route_reload_fail: 'clay',
+  register_failure: 'clay',
+  register_success: 'sage',
+  create_user: 'sage',
+  update_profile: 'muted',
+  set_status: 'muted',
+  set_role: 'ink',
+  delete_user: 'clay',
+  revoke_sessions: 'muted',
+  replace_grants: 'muted',
+  grant: 'sage',
+  revoke_grant: 'muted',
+  create_app: 'sage',
+  delete_app: 'clay',
+  prune_events: 'muted',
+};
+
+export function formatWhen(unix) {
+  if (!unix) return '';
+  const date = new Date(unix * 1000);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hours}:${minutes}`;
+}
+
+export function eventDetail(detail) {
+  if (!detail || detail === 'no_grant' || /^\d+$/.test(detail)) return '';
+  return detail;
+}
+
+export function greeting(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 5) return '夜深了';
+  if (hour < 11) return '早上好';
+  if (hour < 14) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
+}

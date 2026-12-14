@@ -1,0 +1,23 @@
+# 构建产物
+/target
+/portal/node_modules
+/portal/dist
+/nginx/generated/staging
+/nginx/generated/*.conf
+/nginx/generated/status.json
+/nginx/generated/READY.json
+!/nginx/generated/.gitkeep
+
+# 本机 cargo 用根目录 .env。ECS 用 deploy/.env。示例文件要留在仓库里。
+.env
+.env.*
+!.env.example
+/deploy/.env
+!/deploy/.env.example
+/deploy/docker-compose.ca.yml
+
+# 编辑器和系统文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

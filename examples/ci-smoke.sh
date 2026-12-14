@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# 未登录拒绝、授权放行、收回后拒绝、坏配置不打断旧路由、放行记进洞察。顺路走一遍 beta。
+set -euo pipefail
+
+ORIGIN="${PUBLIC_ORIGIN:-http://127.0.0.1:8080}"
+BASE="${SMOKE_BASE:-http://127.0.0.1:8080}"
+AUTH="${SMOKE_AUTH:-http://127.0.0.1:3001}"
+TOKEN="${INTERNAL_AUTH_TOKEN:?INTERNAL_AUTH_TOKEN is required}"
+GEN="${NGINX_GENERATED_DIR:-/tmp/pp-gateway-gen}"
+COOKIE_JAR=$(mktemp)
+ADMIN_JAR=$(mktemp)
+trap 'rm -f "$COOKIE_JAR" "$ADMIN_JAR"' EXIT
+
+wait_http() {
+  local url=$1
+  for _ in $(seq 1 40); do
+    if curl -fsS "$url" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "timeout waiting for $url" >&2
+  return 1
+}
+
+json() {
+  curl -sS -H "Origin: ${ORIGIN}" -H "Content-Type: application/json" "$@"
+}
+
+wait_http "${AUTH}/health"
+wait_http "${BASE}/health"
+
+me_status=$(curl -sS -o /dev/null -w "%{http_code}" "${BASE}/api/me")
+test "$me_status" = "401"
+
+anon=$(curl -sS -o /dev/null -w "%{http_code}" "${BASE}/alpha/")
+test "$anon" = "401" || test "$anon" = "302" || test "$anon" = "303"
+
+json -c "$ADMIN_JAR" -X POST "${BASE}/api/login" \
+  -d '{"username":"admin","password":"'"${BOOTSTRAP_ADMIN_PASSWORD:?}"'"}' | grep -q '"role":"admin"'
+
+json -c "$COOKIE_JAR" -X POST "${BASE}/api/auth/register" \
+  -d '{"username":"tester1","password":"tester-pass-1","company":"示例公司","title":"工程师","email":"tester1@example.com","phone":"13900001111","industry":"软件"}' \
+  | grep -q '"username":"tester1"'
+
+app=$(json -b "$ADMIN_JAR" -X POST "${BASE}/api/admin/apps" \
+  -d '{"slug":"alpha","name":"Alpha","path_prefix":"/alpha/","upstream_port":9001}')
+echo "$app" | grep -q '"slug":"alpha"'
+app_id=$(printf '%s' "$app" | sed -n 's/.*"id":\s*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+test -n "$app_id"
+
+user_id=$(json -b "$COOKIE_JAR" "${BASE}/api/me" | sed -n 's/.*"id":\s*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+test -n "$user_id"
+
+denied=$(curl -sS -o /dev/null -w "%{http_code}" -b "$COOKIE_JAR" "${BASE}/alpha/")
+test "$denied" = "403"
+
+json -b "$ADMIN_JAR" -X POST "${BASE}/api/admin/grants" \
+  -d "{\"user_id\":${user_id},\"app_id\":${app_id}}" -o /dev/null -w "%{http_code}" | grep -q 204
+
+# 等 200 缓存过期，并让异步试用记录落库
+sleep 2
+allowed=$(curl -sS -b "$COOKIE_JAR" "${BASE}/alpha/")
+printf '%s' "$allowed" | grep -q "alpha-ok"
+
+beta=$(json -b "$ADMIN_JAR" -X POST "${BASE}/api/admin/apps" \
+  -d '{"slug":"beta","name":"Beta","path_prefix":"/beta/","upstream_port":9002}')
+echo "$beta" | grep -q '"slug":"beta"'
+beta_id=$(printf '%s' "$beta" | sed -n 's/.*"id":\s*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+test -n "$beta_id"
+json -b "$ADMIN_JAR" -X POST "${BASE}/api/admin/grants" \
+  -d "{\"user_id\":${user_id},\"app_id\":${beta_id}}" -o /dev/null -w "%{http_code}" | grep -q 204
+sleep 2
+beta_body=$(curl -sS -b "$COOKIE_JAR" "${BASE}/beta/")
+printf '%s' "$beta_body" | grep -q "beta-ok"
+
+sleep 2
+insights=$(json -b "$ADMIN_JAR" "${BASE}/api/admin/insights")
+printf '%s' "$insights" | grep -q '"name":"Alpha"'
+printf '%s' "$insights" | grep -q '"username":"tester1"'
+printf '%s' "$insights" | grep -q '"allow_hits":[1-9]'
+allows=$(json -b "$ADMIN_JAR" "${BASE}/api/admin/events?action=authz_allow")
+printf '%s' "$allows" | grep -q '"action":"authz_allow"'
+
+json -b "$ADMIN_JAR" -X DELETE "${BASE}/api/admin/grants" \
+  -d "{\"user_id\":${user_id},\"app_id\":${app_id}}" -o /dev/null -w "%{http_code}" | grep -q 204
+
+sleep 2
+revoked=$(curl -sS -o /dev/null -w "%{http_code}" -b "$COOKIE_JAR" "${BASE}/alpha/")
+test "$revoked" = "403"
+
+mkdir -p "$GEN/staging" "$GEN.bak"
+cp -f "$GEN/upstreams.conf" "$GEN/upstreams.conf.keep"
+cp -f "$GEN/locations.conf" "$GEN/locations.conf.keep"
+printf 'this is not nginx;\n' > "$GEN/staging/upstreams.conf"
+printf 'location { broken\n' > "$GEN/staging/locations.conf"
+printf '{"generation":"bad-ci","app_count":0,"written_at":0}\n' > "$GEN/staging/READY.json"
+
+bad_ok=0
+for _ in $(seq 1 20); do
+  if grep -q '"generation":"bad-ci"' "$GEN/status.json" 2>/dev/null; then
+    grep -q '"ok":false' "$GEN/status.json"
+    bad_ok=1
+    break
+  fi
+  sleep 0.5
+done
+test "$bad_ok" = "1"
+cmp -s "$GEN/upstreams.conf" "$GEN/upstreams.conf.keep"
+cmp -s "$GEN/locations.conf" "$GEN/locations.conf.keep"
+
+echo "smoke ok"

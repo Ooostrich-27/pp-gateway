@@ -1,0 +1,26 @@
+# 依赖 PR 不跑 ci.yml 的镜像门禁：要拉基础镜像并起 MySQL。源码检查仍会跑。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: npm
+    directory: "/portal"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10

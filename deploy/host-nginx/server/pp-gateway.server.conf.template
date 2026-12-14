@@ -1,0 +1,21 @@
+# 放进这个站点已经存在的 server { }。
+# 这个主机名交给 pp-gateway。不要再写试用 location 或 auth_request。
+#
+#   include /etc/nginx/snippets/pp-gateway.server.conf;
+#
+# 产品 Nginx 只听 127.0.0.1:8080。
+
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For "";
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $connection_upgrade;
+proxy_set_header X-Request-Id $request_id;
+proxy_hide_header X-Powered-By;
+
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_read_timeout 60s;
+}

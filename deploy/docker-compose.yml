@@ -1,0 +1,37 @@
+# 上传到宿主的运行包。容器和宿主共用网络，只听回环。
+# 本地构建用 docker compose build。deploy.sh 启动时带 --no-build。
+services:
+  pp-gateway-auth:
+    # 标签来自环境变量。不要写 latest，也不要留空。
+    image: ${PP_GATEWAY_AUTH_IMAGE}
+    build:
+      context: ..
+      dockerfile: Dockerfile.auth
+    container_name: pp-gateway-auth
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      BIND_HOST: 127.0.0.1
+      PORT: 3001
+      NGINX_GENERATED_DIR: /var/lib/pp-gateway/nginx
+    volumes:
+      - ${PP_GATEWAY_GEN_DIR:-/var/lib/pp-gateway/nginx}:/var/lib/pp-gateway/nginx
+
+  pp-gateway-nginx:
+    image: ${PP_GATEWAY_NGINX_IMAGE}
+    build:
+      context: ..
+      dockerfile: Dockerfile.nginx
+    container_name: pp-gateway-nginx
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      NGINX_GENERATED_DIR: /etc/nginx/generated
+    volumes:
+      - ${PP_GATEWAY_GEN_DIR:-/var/lib/pp-gateway/nginx}:/etc/nginx/generated
+    depends_on:
+      - pp-gateway-auth
