@@ -105,7 +105,9 @@ export default function Overview() {
                   <div>
                     <header>
                       <strong>{note.username || user?.username || '—'}</strong>
-                      <time dateTime={new Date(note.created_at * 1000).toISOString()}>{formatWhen(note.created_at)}</time>
+                      <time dateTime={note.created_at ? new Date(note.created_at * 1000).toISOString() : undefined}>
+                        {formatWhen(note.created_at)}
+                      </time>
                     </header>
                     <p className="clamp">{note.content}</p>
                   </div>

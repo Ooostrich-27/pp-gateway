@@ -3,7 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext.jsx';
 import Boot from '../components/Boot.jsx';
 import Field from '../components/Field.jsx';
+import Select from '../components/Select.jsx';
 import { safeNext } from '../lib/api.js';
+import { COMPANY_SIZE_OPTIONS, REFERRAL_SOURCE_OPTIONS } from '../lib/format.js';
 
 const EMPTY = {
   username: '',
@@ -14,6 +16,9 @@ const EMPTY = {
   phone: '',
   department: '',
   industry: '',
+  company_size: '',
+  use_case: '',
+  referral_source: '',
   bio: '',
   register_code: '',
 };
@@ -71,6 +76,7 @@ function registerIssue(draft) {
   const optional = [
     ['department', '部门', 80],
     ['industry', '行业', 80],
+    ['use_case', '试用场景', 120],
     ['bio', '简介', 200],
   ];
   for (const [name, label, limit] of optional) {
@@ -255,6 +261,9 @@ export default function Login() {
         phone: draft.phone.trim(),
         department: draft.department.trim(),
         industry: draft.industry.trim(),
+        company_size: draft.company_size,
+        use_case: draft.use_case.trim(),
+        referral_source: draft.referral_source,
         bio: draft.bio.trim(),
         register_code: draft.register_code.trim(),
         from,
@@ -470,6 +479,35 @@ export default function Login() {
                   <input name="industry" value={draft.industry} onChange={setField('industry')} autoComplete="organization" maxLength={80} />
                 </Field>
               </div>
+              <div className="login__pair">
+                <div className="field">
+                  <span className="field__name">团队规模</span>
+                  <Select
+                    aria-label="团队规模"
+                    value={draft.company_size}
+                    onChange={(value) => setDraft((current) => ({ ...current, company_size: value }))}
+                    options={COMPANY_SIZE_OPTIONS}
+                  />
+                </div>
+                <div className="field">
+                  <span className="field__name">了解渠道</span>
+                  <Select
+                    aria-label="了解渠道"
+                    value={draft.referral_source}
+                    onChange={(value) => setDraft((current) => ({ ...current, referral_source: value }))}
+                    options={REFERRAL_SOURCE_OPTIONS}
+                  />
+                </div>
+              </div>
+              <Field label="试用场景" invalid={bad === 'use_case'} error={bad === 'use_case' ? formError : ''}>
+                <input
+                  name="use_case"
+                  value={draft.use_case}
+                  onChange={setField('use_case')}
+                  placeholder="例如：内部提效 / 客户演示 / 技术选型"
+                  maxLength={120}
+                />
+              </Field>
               <Field label="简介" invalid={bad === 'bio'} error={bad === 'bio' ? formError : ''}>
                 <textarea name="bio" value={draft.bio} onChange={setField('bio')} maxLength={200} rows={2} />
               </Field>

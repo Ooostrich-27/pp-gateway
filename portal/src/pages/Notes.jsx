@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import Avatar from '../components/Avatar.jsx';
 import PageHead from '../components/PageHead.jsx';
+import Pill from '../components/Pill.jsx';
 import Select from '../components/Select.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { api } from '../lib/api.js';
-import { formatWhen } from '../lib/format.js';
+import { NOTE_CATEGORIES, NOTE_CATEGORY_LABELS, NOTE_CATEGORY_TONES, formatWhen } from '../lib/format.js';
 
 export default function Notes() {
   const { user } = useAuth();
@@ -13,6 +14,7 @@ export default function Notes() {
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
   const [appId, setAppId] = useState('');
+  const [category, setCategory] = useState('feedback');
   const [apps, setApps] = useState([]);
   const [pending, setPending] = useState(false);
   const [removing, setRemoving] = useState(null);
@@ -62,6 +64,7 @@ export default function Notes() {
         body: JSON.stringify({
           content,
           app_id: appId ? Number(appId) : null,
+          category,
         }),
       });
       const note = data.note || {};
@@ -71,6 +74,7 @@ export default function Notes() {
           username: note.username || user?.username,
           user_id: note.user_id ?? user?.id,
           app_id: note.app_id ?? (appId ? Number(appId) : null),
+          category: note.category || category,
         },
         ...current,
       ]);
@@ -126,6 +130,13 @@ export default function Notes() {
                     ...apps.map((app) => ({ value: String(app.id), label: app.name })),
                   ]}
                 />
+                <span className="quiet">类型</span>
+                <Select
+                  aria-label="类型"
+                  value={category}
+                  onChange={setCategory}
+                  options={NOTE_CATEGORIES.map((value) => ({ value, label: NOTE_CATEGORY_LABELS[value] }))}
+                />
               </div>
               <div className="wall__commit">
                 <span className="quiet">已写 {draft.length} / 2000</span>
@@ -162,7 +173,12 @@ export default function Notes() {
                 <div>
                   <header>
                     <strong>{note.username || user?.username}</strong>
-                    <time dateTime={new Date(note.created_at * 1000).toISOString()}>{formatWhen(note.created_at)}</time>
+                    <Pill tone={NOTE_CATEGORY_TONES[note.category] || 'muted'}>
+                      {NOTE_CATEGORY_LABELS[note.category] || '体验反馈'}
+                    </Pill>
+                    <time dateTime={note.created_at ? new Date(note.created_at * 1000).toISOString() : undefined}>
+                      {formatWhen(note.created_at)}
+                    </time>
                     {mine(note) ? (
                       removing === note.id ? (
                         <>

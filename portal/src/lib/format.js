@@ -48,6 +48,46 @@ export const ACTION_TONES = {
   prune_events: 'muted',
 };
 
+export const NOTE_CATEGORY_LABELS = {
+  feedback: '体验反馈',
+  bug: '问题缺陷',
+  feature: '需求建议',
+  intent: '合作意向',
+};
+
+export const NOTE_CATEGORY_TONES = {
+  feedback: 'muted',
+  bug: 'clay',
+  feature: 'blue',
+  intent: 'sage',
+};
+
+export const NOTE_CATEGORIES = Object.keys(NOTE_CATEGORY_LABELS);
+
+export const COMPANY_SIZE_OPTIONS = [
+  { value: '', label: '未选择' },
+  { value: '1-20人', label: '1-20人' },
+  { value: '21-100人', label: '21-100人' },
+  { value: '101-500人', label: '101-500人' },
+  { value: '500人以上', label: '500人以上' },
+];
+
+export const REFERRAL_SOURCE_OPTIONS = [
+  { value: '', label: '未选择' },
+  { value: '朋友推荐', label: '朋友推荐' },
+  { value: '官网搜索', label: '官网 / 搜索' },
+  { value: '社区开源', label: '社区 / 开源' },
+  { value: '销售对接', label: '销售 / 顾问对接' },
+  { value: '展会活动', label: '展会 / 活动' },
+];
+
+export const PAGE_LIMIT_OPTIONS = [
+  { value: '50', label: '每页 50 条' },
+  { value: '100', label: '每页 100 条' },
+  { value: '200', label: '每页 200 条' },
+  { value: '500', label: '每页 500 条' },
+];
+
 export function formatWhen(unix) {
   if (!unix) return '';
   const date = new Date(unix * 1000);

@@ -5,22 +5,31 @@ import Pager from '../../components/Pager.jsx';
 import Pill from '../../components/Pill.jsx';
 import Select from '../../components/Select.jsx';
 import { api } from '../../lib/api.js';
+import { COMPANY_SIZE_OPTIONS, PAGE_LIMIT_OPTIONS, REFERRAL_SOURCE_OPTIONS } from '../../lib/format.js';
 import { useResource } from '../../lib/useResource.js';
-
-const LIMIT = 50;
 
 export default function UsersPanel({ me }) {
   const [page, setPage] = useState(1);
-  const { data, error, reload, status } = useResource(`/api/admin/users?page=${page}&limit=${LIMIT}`);
+  const [limit, setLimit] = useState(100);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const queryUrl = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (search) params.set('q', search);
+    return `/api/admin/users?${params}`;
+  }, [page, limit, search]);
+  const { data, error, reload, status } = useResource(queryUrl);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [role, setRole] = useState('user');
+  const [companySize, setCompanySize] = useState('');
+  const [referralSource, setReferralSource] = useState('');
   const [formError, setFormError] = useState('');
   const [busyId, setBusyId] = useState(null);
 
   const users = data?.users ?? [];
   const total = data?.total ?? 0;
-  const pages = Math.max(1, Math.ceil(total / LIMIT));
+  const pages = Math.max(1, Math.ceil(total / limit));
   const loading = status === 'loading' && !data;
 
   const groups = useMemo(() => {
@@ -37,6 +46,12 @@ export default function UsersPanel({ me }) {
         people.slice().sort((a, b) => a.username.localeCompare(b.username, 'zh')),
       ]);
   }, [users]);
+
+  function onSearch(event) {
+    event.preventDefault();
+    setPage(1);
+    setSearch(searchInput.trim());
+  }
 
   async function onCreate(event) {
     event.preventDefault();
@@ -56,11 +71,16 @@ export default function UsersPanel({ me }) {
           phone: form.phone.value.trim(),
           department: form.department.value.trim(),
           industry: form.industry.value.trim(),
+          company_size: companySize,
+          use_case: form.use_case.value.trim(),
+          referral_source: referralSource,
           bio: form.bio.value.trim(),
         }),
       });
       form.reset();
       setRole('user');
+      setCompanySize('');
+      setReferralSource('');
       setOpen(false);
       reload();
     } catch (err) {
@@ -138,6 +158,38 @@ export default function UsersPanel({ me }) {
           {open ? '取消' : '新建'}
         </button>
       </div>
+      <form className="toolbar-row" onSubmit={onSearch}>
+        <div className="toolbar-row__search">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(event) => {
+              const val = event.target.value;
+              setSearchInput(val);
+              if (!val.trim() && search) {
+                setPage(1);
+                setSearch('');
+              }
+            }}
+            placeholder="搜索用户名、公司、行业或职位…"
+            aria-label="搜索用户"
+          />
+        </div>
+        <button type="submit" className="act act--strong">
+          搜索
+        </button>
+        <div className="toolbar-row__size">
+          <Select
+            aria-label="每页条数"
+            value={String(limit)}
+            onChange={(value) => {
+              setPage(1);
+              setLimit(Number(value));
+            }}
+            options={PAGE_LIMIT_OPTIONS}
+          />
+        </div>
+      </form>
       {open && (
         <form className="composer" onSubmit={onCreate}>
           <Field label="用户名">
@@ -163,6 +215,17 @@ export default function UsersPanel({ me }) {
           </Field>
           <Field label="行业">
             <input name="industry" maxLength={80} />
+          </Field>
+          <div className="field">
+            <span className="field__name">团队规模</span>
+            <Select aria-label="团队规模" value={companySize} onChange={setCompanySize} options={COMPANY_SIZE_OPTIONS} />
+          </div>
+          <div className="field">
+            <span className="field__name">了解渠道</span>
+            <Select aria-label="了解渠道" value={referralSource} onChange={setReferralSource} options={REFERRAL_SOURCE_OPTIONS} />
+          </div>
+          <Field label="试用场景" wide>
+            <input name="use_case" maxLength={120} placeholder="例如：内部提效 / 客户演示 / 技术选型" />
           </Field>
           <Field label="简介" wide>
             <textarea name="bio" maxLength={200} rows={3} />
@@ -193,7 +256,7 @@ export default function UsersPanel({ me }) {
       {loading ? (
         <p className="empty-copy">正在读取…</p>
       ) : users.length === 0 ? (
-        <p className="empty-copy">还没有用户。</p>
+        <p className="empty-copy">{search ? '没有匹配的用户。' : '还没有用户。'}</p>
       ) : (
         <div className="roster">
           {groups.map(([company, people]) => (
@@ -205,14 +268,17 @@ export default function UsersPanel({ me }) {
                   <div>
                     <div className="person__id">
                       <strong>{person.username}</strong>
-                      <Pill tone={person.role === 'admin' ? 'ink' : 'muted'}>
+                      <Pill tone={person.role === 'admin' ? 'blue' : 'muted'}>
                         {person.role === 'admin' ? '管理员' : '用户'}
                       </Pill>
                       <Pill tone={person.active ? 'sage' : 'muted'}>{person.active ? '启用' : '停用'}</Pill>
+                      {person.company_size ? <Pill tone="muted">{person.company_size}</Pill> : null}
+                      {person.referral_source ? <Pill tone="purple">{person.referral_source}</Pill> : null}
                     </div>
-                    {person.title || person.email ? (
+                    {person.title || person.email || person.use_case ? (
                       <p className="person__meta">
                         {person.title ? <span>{person.title}</span> : null}
+                        {person.use_case ? <span>{person.use_case}</span> : null}
                         {person.email ? <span className="person__cap">{person.email}</span> : null}
                       </p>
                     ) : null}
@@ -224,7 +290,7 @@ export default function UsersPanel({ me }) {
           ))}
         </div>
       )}
-      <Pager page={page} pages={pages} total={total} pageSize={LIMIT} onPage={setPage} />
+      <Pager page={page} pages={pages} total={total} pageSize={limit} onPage={setPage} />
     </section>
   );
 }

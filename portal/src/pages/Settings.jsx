@@ -1,24 +1,36 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Field from '../components/Field.jsx';
 import PageHead from '../components/PageHead.jsx';
 import Pill from '../components/Pill.jsx';
+import Select from '../components/Select.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { formatWhen } from '../lib/format.js';
+import { COMPANY_SIZE_OPTIONS, REFERRAL_SOURCE_OPTIONS, formatWhen } from '../lib/format.js';
 
-export default function Settings() {
-  const { user, updateProfile } = useAuth();
-  const [draft, setDraft] = useState({
+function draftFrom(user) {
+  return {
     company: user?.company || '',
     title: user?.title || '',
     department: user?.department || '',
     industry: user?.industry || '',
+    company_size: user?.company_size || '',
+    use_case: user?.use_case || '',
+    referral_source: user?.referral_source || '',
     bio: user?.bio || '',
     email: user?.email || '',
     phone: user?.phone || '',
-  });
+  };
+}
+
+export default function Settings() {
+  const { user, updateProfile } = useAuth();
+  const [draft, setDraft] = useState(() => draftFrom(user));
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    setDraft(draftFrom(user));
+  }, [user?.id]);
 
   function setField(name) {
     return (event) => {
@@ -39,6 +51,9 @@ export default function Settings() {
         title: draft.title.trim(),
         department: draft.department.trim(),
         industry: draft.industry.trim(),
+        company_size: draft.company_size,
+        use_case: draft.use_case.trim(),
+        referral_source: draft.referral_source,
         bio: draft.bio.trim(),
         email: draft.email.trim(),
         phone: draft.phone.trim(),
@@ -63,7 +78,7 @@ export default function Settings() {
           <div>
             <dt>角色</dt>
             <dd>
-              <Pill tone={user?.role === 'admin' ? 'ink' : 'muted'}>{user?.role === 'admin' ? '管理员' : '用户'}</Pill>
+              <Pill tone={user?.role === 'admin' ? 'blue' : 'muted'}>{user?.role === 'admin' ? '管理员' : '用户'}</Pill>
             </dd>
           </div>
           <div>
@@ -95,6 +110,33 @@ export default function Settings() {
           </Field>
           <Field label="行业">
             <input value={draft.industry} onChange={setField('industry')} maxLength={80} />
+          </Field>
+          <div className="field">
+            <span className="field__name">团队规模</span>
+            <Select
+              aria-label="团队规模"
+              value={draft.company_size}
+              onChange={(value) => {
+                setDraft((current) => ({ ...current, company_size: value }));
+                setSaved('');
+              }}
+              options={COMPANY_SIZE_OPTIONS}
+            />
+          </div>
+          <div className="field">
+            <span className="field__name">了解渠道</span>
+            <Select
+              aria-label="了解渠道"
+              value={draft.referral_source}
+              onChange={(value) => {
+                setDraft((current) => ({ ...current, referral_source: value }));
+                setSaved('');
+              }}
+              options={REFERRAL_SOURCE_OPTIONS}
+            />
+          </div>
+          <Field label="试用场景" wide>
+            <input value={draft.use_case} onChange={setField('use_case')} maxLength={120} placeholder="例如：内部提效 / 客户演示 / 技术选型" />
           </Field>
           <Field label="简介" wide>
             <textarea value={draft.bio} onChange={setField('bio')} maxLength={200} rows={3} />

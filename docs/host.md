@@ -1,6 +1,6 @@
 # 接入
 
-空库。DBA 执行 `deploy/sql/mysql/001_schema.sql`，再打开 `deploy/sql/mysql/002_app_grants.sql`，把库名、账号、主机改成真实值后执行。进程不建表。授权到期是 `user_app_grants.expires_at`，NULL 表示不过期。
+空库。DBA 执行 `deploy/sql/mysql/001_schema.sql`（已有 0.1.0 实例升级执行 `deploy/sql/mysql/003_commercial_insights.sql`），再打开 `deploy/sql/mysql/002_app_grants.sql`，把库名、账号、主机改成真实值后执行。进程不建表。授权到期是 `user_app_grants.expires_at`，NULL 表示不过期。
 
 ## 宿主 Nginx
 

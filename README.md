@@ -78,7 +78,14 @@ mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p pp_gateway < deploy/sql/mys
 mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p < deploy/sql/mysql/002_app_grants.sql
 ```
 
-`mysql -p` 用管理员口令。先在空库执行 `001_schema.sql`（`user_app_grants.expires_at` 已在表里，NULL 表示不过期），再执行 `002_app_grants.sql` 给运行账号增删改查。本机这份授权脚本已经是 `pp_gateway` / `'pp_gateway'@'127.0.0.1'`，运行账号密码就是 `pp-gateway-local-db`。换机器时改 `002` 里的库名、账号、主机，见 [docs/host.md](docs/host.md)。
+`mysql -p` 用管理员口令。上面的导入命令适用于新库。存量 0.1.0 库不要执行 `001_schema.sql`，须先运行下面的迁移，再部署新版本：
+
+```bash
+mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p pp_gateway < deploy/sql/mysql/003_commercial_insights.sql
+mysql --protocol=TCP -h 127.0.0.1 -P 3306 -u root -p < deploy/sql/mysql/002_app_grants.sql
+```
+
+两种情况下都需要执行 `002_app_grants.sql` 给运行账号增删改查。`user_app_grants.expires_at` 的 NULL 表示不过期。本机这份授权脚本已经是 `pp_gateway` / `'pp_gateway'@'127.0.0.1'`，运行账号密码就是 `pp-gateway-local-db`。换机器时改 `002` 里的库名、账号、主机，见 [docs/host.md](docs/host.md)。
 
 ```bash
 export DB_HOST=127.0.0.1 DB_PORT=3306 DB_USER=pp_gateway DB_PASSWORD=pp-gateway-local-db DB_NAME=pp_gateway

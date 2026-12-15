@@ -1,7 +1,7 @@
 function tone(name) {
   let hash = 0;
   for (const char of name || '') hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
-  return ['#4a4844', '#6b5e54', '#5e5d59'][hash % 3];
+  return ['#007aff', '#34c759', '#5856d6', '#af52de', '#ff9500'][hash % 5];
 }
 
 function initial(name) {
