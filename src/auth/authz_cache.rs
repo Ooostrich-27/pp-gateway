@@ -19,6 +19,16 @@ pub struct CachedAuthz {
     pub expires_at: Instant,
 }
 
+pub struct AuthzCacheInsert<'a> {
+    pub token_hash: &'a str,
+    pub app_id: i64,
+    pub user_id: i64,
+    pub role: &'a str,
+    pub allowed: bool,
+    pub max_remaining: Option<Duration>,
+    pub expected_generation: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct AuthzKey {
     token_hash: String,
@@ -68,16 +78,16 @@ impl AuthzCache {
             .cloned()
     }
 
-    pub fn insert(
-        &self,
-        token_hash: &str,
-        app_id: i64,
-        user_id: i64,
-        role: &str,
-        allowed: bool,
-        max_remaining: Option<Duration>,
-        expected_generation: u64,
-    ) {
+    pub fn insert(&self, insert: AuthzCacheInsert<'_>) {
+        let AuthzCacheInsert {
+            token_hash,
+            app_id,
+            user_id,
+            role,
+            allowed,
+            max_remaining,
+            expected_generation,
+        } = insert;
         if !self.enabled() {
             return;
         }
@@ -197,14 +207,22 @@ impl AllowEventTracker {
 
 #[cfg(test)]
 mod tests {
-    use super::{AllowEventTracker, AuthzCache};
+    use super::{AllowEventTracker, AuthzCache, AuthzCacheInsert};
     use std::time::{Duration, Instant};
 
     #[test]
     fn authz_cache_hits_and_invalidates() {
         let cache = AuthzCache::new(2);
         let generation = cache.generation();
-        cache.insert("tok1", 10, 7, "user", true, None, generation);
+        cache.insert(AuthzCacheInsert {
+            token_hash: "tok1",
+            app_id: 10,
+            user_id: 7,
+            role: "user",
+            allowed: true,
+            max_remaining: None,
+            expected_generation: generation,
+        });
         let hit = cache.get("tok1", 10).expect("cached");
         assert_eq!(hit.user_id, 7);
         assert!(hit.allowed);
@@ -213,15 +231,15 @@ mod tests {
         assert!(cache.get("tok1", 10).is_none());
 
         let generation = cache.generation();
-        cache.insert(
-            "tok1",
-            10,
-            7,
-            "user",
-            true,
-            Some(Duration::ZERO),
-            generation,
-        );
+        cache.insert(AuthzCacheInsert {
+            token_hash: "tok1",
+            app_id: 10,
+            user_id: 7,
+            role: "user",
+            allowed: true,
+            max_remaining: Some(Duration::ZERO),
+            expected_generation: generation,
+        });
         assert!(cache.get("tok1", 10).is_none());
     }
 
@@ -230,20 +248,28 @@ mod tests {
         let cache = AuthzCache::new(60);
         assert_eq!(cache.ttl, Duration::from_secs(5));
 
-        cache.insert(
-            "tok1",
-            10,
-            7,
-            "user",
-            true,
-            Some(Duration::from_secs(3)),
-            cache.generation(),
-        );
+        cache.insert(AuthzCacheInsert {
+            token_hash: "tok1",
+            app_id: 10,
+            user_id: 7,
+            role: "user",
+            allowed: true,
+            max_remaining: Some(Duration::from_secs(3)),
+            expected_generation: cache.generation(),
+        });
         let hit = cache.get("tok1", 10).expect("cached");
         assert!(hit.expires_at <= Instant::now() + Duration::from_secs(3));
 
         let disabled = AuthzCache::new(0);
-        disabled.insert("tok1", 10, 7, "user", true, None, disabled.generation());
+        disabled.insert(AuthzCacheInsert {
+            token_hash: "tok1",
+            app_id: 10,
+            user_id: 7,
+            role: "user",
+            allowed: true,
+            max_remaining: None,
+            expected_generation: disabled.generation(),
+        });
         assert!(disabled.get("tok1", 10).is_none());
     }
 
@@ -252,7 +278,15 @@ mod tests {
         let cache = AuthzCache::new(2);
         let generation = cache.generation();
         cache.invalidate_user(7);
-        cache.insert("tok1", 10, 7, "user", true, None, generation);
+        cache.insert(AuthzCacheInsert {
+            token_hash: "tok1",
+            app_id: 10,
+            user_id: 7,
+            role: "user",
+            allowed: true,
+            max_remaining: None,
+            expected_generation: generation,
+        });
         assert!(cache.get("tok1", 10).is_none());
     }
 

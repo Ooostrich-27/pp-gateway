@@ -8,7 +8,7 @@ use axum::{
 };
 
 use crate::{
-    auth::{hash_token, read_cookie},
+    auth::{hash_token, read_cookie, AuthzCacheInsert},
     domain::{
         match_app_list, request_path, same_prefix, utc_datetime_to_unix, AppView, SessionAccess,
     },
@@ -81,15 +81,15 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap) -> AppRes
     };
     let remaining = grant_remaining(&user);
     let allowed = trial_allowed(&user) && remaining != Some(Duration::ZERO);
-    state.authz_cache.insert(
-        &token_hash,
-        app.id,
-        user.id,
-        &user.role,
+    state.authz_cache.insert(AuthzCacheInsert {
+        token_hash: &token_hash,
+        app_id: app.id,
+        user_id: user.id,
+        role: &user.role,
         allowed,
-        remaining,
-        cache_generation,
-    );
+        max_remaining: remaining,
+        expected_generation: cache_generation,
+    });
     if !allowed {
         note_no_grant(&state, user.id, app.id, client_ip(&headers));
         return Err(ApiError::Forbidden("没有该试用权限".to_string()));
