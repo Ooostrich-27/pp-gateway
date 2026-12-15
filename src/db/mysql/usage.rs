@@ -3,7 +3,12 @@ use crate::error::{internal, AppResult};
 use super::Db;
 
 impl Db {
-    pub async fn touch_usage(&self, user_id: i64, app_id: i64) -> AppResult<()> {
+    pub async fn touch_usage(
+        &self,
+        user_id: i64,
+        app_id: i64,
+        record_allow_event: bool,
+    ) -> AppResult<()> {
         sqlx::query(
             "INSERT INTO app_usage (user_id, app_id, first_seen, last_seen, allow_hits) \
              VALUES (?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1) \
@@ -14,6 +19,9 @@ impl Db {
         .execute(&self.pool)
         .await
         .map_err(internal)?;
+        if !record_allow_event {
+            return Ok(());
+        }
         sqlx::query(
             "INSERT INTO events (actor_id, app_id, action, created_at) \
              SELECT ?, ?, 'authz_allow', UTC_TIMESTAMP() FROM DUAL \

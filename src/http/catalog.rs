@@ -35,7 +35,12 @@ pub async fn list(
     headers: HeaderMap,
 ) -> AppResult<Json<serde_json::Value>> {
     let user = current_user(&state, &headers).await?;
-    let apps = state.db.list_apps().await?;
+    let apps = std::sync::Arc::clone(
+        &state
+            .apps
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
     let grants = state.db.grants_for_user(user.id).await?;
     let visible = visible_apps(user.role == "admin", &apps, &grants);
     Ok(Json(json!({ "apps": visible })))

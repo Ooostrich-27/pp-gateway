@@ -42,15 +42,31 @@ chmod 0777 "$STAGING" || true
 touch "$LIVE/upstreams.conf" "$LIVE/locations.conf"
 chmod 644 "$LIVE/upstreams.conf" "$LIVE/locations.conf" || true
 
-awk -v token="$TOKEN" -v cache="$CACHE" '
+INTERNAL_AUTH_TOKEN="$TOKEN" AUTHZ_OK_CACHE_SECONDS="$CACHE" awk '
+  function replace_lit(s, pat, rep,    idx, plen) {
+    plen = length(pat)
+    while ((idx = index(s, pat)) > 0) {
+      s = substr(s, 1, idx - 1) rep substr(s, idx + plen)
+    }
+    return s
+  }
+  BEGIN {
+    token = ENVIRON["INTERNAL_AUTH_TOKEN"]
+    cache = ENVIRON["AUTHZ_OK_CACHE_SECONDS"]
+  }
   {
     line = $0
-    gsub(/X-Internal-Token "replace-me"/, "X-Internal-Token \"" token "\"", line)
-    gsub(/proxy_cache_valid 200 1s/, "proxy_cache_valid 200 " cache "s", line)
+    line = replace_lit(line, "X-Internal-Token \"replace-me\"", "X-Internal-Token \"" token "\"")
+    line = replace_lit(line, "proxy_cache_valid 200 1s", "proxy_cache_valid 200 " cache "s")
     print line
   }
 ' /etc/nginx/nginx.conf.template > "$CONF"
 chmod 640 "$CONF"
+
+write_status() {
+  printf '%s\n' "$1" > "$LIVE/status.json.tmp"
+  mv -f "$LIVE/status.json.tmp" "$LIVE/status.json"
+}
 
 copy_live() {
   cp "$STAGING/upstreams.conf" "$LIVE/upstreams.conf"
@@ -75,19 +91,18 @@ reload_once() {
   cp -f "$LIVE/upstreams.conf" "$LIVE.bak/upstreams.conf"
   cp -f "$LIVE/locations.conf" "$LIVE.bak/locations.conf"
   copy_live
-  if nginx -t -c "$CONF"; then
-    nginx -s reload -c "$CONF"
-    printf '{"generation":"%s","ok":true}\n' "$generation" > "$LIVE/status.json"
+  if nginx -t -c "$CONF" && nginx -s reload -c "$CONF"; then
+    write_status "$(printf '{"generation":"%s","ok":true}' "$generation")"
   else
     cp -f "$LIVE.bak/upstreams.conf" "$LIVE/upstreams.conf"
     cp -f "$LIVE.bak/locations.conf" "$LIVE/locations.conf"
-    printf '{"generation":"%s","ok":false,"error":"Nginx 没有接受这份配置"}\n' "$generation" > "$LIVE/status.json"
+    write_status "$(printf '{"generation":"%s","ok":false,"error":"Nginx 没有接受这份配置"}' "$generation")"
   fi
 }
 
 nginx -c "$CONF"
 trap 'nginx -s quit -c "$CONF" 2>/dev/null || true; exit 0' TERM INT
-printf '{"generation":"boot","ok":true}\n' > "$LIVE/status.json"
+write_status '{"generation":"boot","ok":true}'
 reload_once
 
 if command -v inotifywait >/dev/null 2>&1; then

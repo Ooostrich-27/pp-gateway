@@ -13,7 +13,9 @@ use std::sync::{Arc, RwLock};
 use tokio::sync::Semaphore;
 
 use crate::{
-    auth::{hash_password, LoginLockout, RateLimiter, SessionHashes},
+    auth::{
+        hash_password, AllowEventTracker, AuthzCache, LoginLockout, RateLimiter, SessionHashes,
+    },
     config::Config,
     db::Db,
     error::ApiError,
@@ -48,11 +50,12 @@ pub async fn app_state(config: Config, db: Db) -> Result<AppState, ApiError> {
     let session_hashes = db.list_live_session_hashes().await?;
     let dummy_hash = hash_password("timing-equalizer")?;
     let generated = config.nginx_generated_dir.clone();
-    let mut gateway = sync::publish(&apps, generated.as_deref()).await?;
+    let boot_wait = std::time::Duration::from_secs(2);
+    let mut gateway = sync::publish_with_timeout(&apps, generated.as_deref(), boot_wait).await?;
     if generated.is_some() && !gateway.reload_ok {
-        for _ in 0..12 {
+        for _ in 0..15 {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            gateway = sync::publish(&apps, generated.as_deref()).await?;
+            gateway = sync::publish_with_timeout(&apps, generated.as_deref(), boot_wait).await?;
             if gateway.reload_ok {
                 break;
             }
@@ -66,6 +69,7 @@ pub async fn app_state(config: Config, db: Db) -> Result<AppState, ApiError> {
                 .unwrap_or_else(|| "启动时 Nginx 没有接受路由".to_string()),
         ));
     }
+    let authz_cache = Arc::new(AuthzCache::new(config.authz_ok_cache_seconds));
     Ok(AppState {
         login_limiter: Arc::new(RateLimiter::new(config.login_rate_limit, 60)),
         login_lockout: Arc::new(LoginLockout::standard()),
@@ -73,9 +77,11 @@ pub async fn app_state(config: Config, db: Db) -> Result<AppState, ApiError> {
         admin_limiter: Arc::new(RateLimiter::new(config.admin_rate_limit, 60)),
         config: Arc::new(config),
         db: Arc::new(db),
-        apps: Arc::new(RwLock::new(apps)),
+        apps: Arc::new(RwLock::new(Arc::new(apps))),
         apps_lock: Arc::new(tokio::sync::Mutex::new(())),
         session_hashes: Arc::new(SessionHashes::from_list(session_hashes)),
+        authz_cache,
+        allow_tracker: Arc::new(AllowEventTracker::new()),
         password_slots: Arc::new(Semaphore::new(2)),
         dummy_hash,
         gateway: Arc::new(RwLock::new(gateway)),

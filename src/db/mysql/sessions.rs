@@ -138,8 +138,16 @@ impl Db {
             .await
             .map_err(internal)?
             .rows_affected();
-        if deleted == 0 && !self.user_exists(user_id).await? {
-            return Err(ApiError::NotFound("用户不存在".to_string()));
+        if deleted == 0 {
+            let exists: Option<i64> =
+                sqlx::query_scalar("SELECT CAST(id AS SIGNED) FROM users WHERE id = ?")
+                    .bind(user_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(internal)?;
+            if exists.is_none() {
+                return Err(ApiError::NotFound("用户不存在".to_string()));
+            }
         }
         tx.commit().await.map_err(internal)?;
         Ok(hashes)

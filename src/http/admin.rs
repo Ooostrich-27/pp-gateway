@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -103,6 +105,7 @@ pub async fn update_status(
     }
     let removed = state.db.set_user_active(id, body.active).await?;
     state.session_hashes.remove_many(&removed);
+    state.authz_cache.invalidate_user(id);
     state
         .db
         .log_event(
@@ -133,6 +136,7 @@ pub async fn revoke_sessions(
     }
     let removed = state.db.delete_user_sessions(id).await?;
     state.session_hashes.remove_many(&removed);
+    state.authz_cache.invalidate_user(id);
     state
         .db
         .log_event(
@@ -303,6 +307,7 @@ pub async fn delete_app(
     }
     remember_apps(&state, remaining);
     remember_gateway(&state, status);
+    state.authz_cache.invalidate_app(id);
     log_route(&state, true, None).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -345,7 +350,7 @@ fn remember_apps(state: &AppState, apps: Vec<AppView>) {
     *state
         .apps
         .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = apps;
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(apps);
 }
 
 fn remember_gateway(state: &AppState, status: sync::GatewayStatus) {
@@ -381,6 +386,7 @@ pub async fn grant(
         .db
         .grant(body.user_id, body.app_id, expires_at.as_deref())
         .await?;
+    state.authz_cache.invalidate_pair(body.user_id, body.app_id);
     state
         .db
         .log_event(
@@ -411,6 +417,7 @@ pub async fn revoke_grant(
         return Err(ApiError::NotFound("试用应用不存在".to_string()));
     }
     state.db.revoke_grant(body.user_id, body.app_id).await?;
+    state.authz_cache.invalidate_pair(body.user_id, body.app_id);
     state
         .db
         .log_event(
@@ -517,6 +524,7 @@ pub async fn update_role(
         return Err(ApiError::BadRequest("不能取消自己的管理员角色".to_string()));
     }
     state.db.set_role(id, &body.role).await?;
+    state.authz_cache.invalidate_user(id);
     state
         .db
         .log_event(
@@ -551,6 +559,7 @@ pub async fn replace_grants(
         }
     }
     state.db.replace_grants(id, &app_ids).await?;
+    state.authz_cache.invalidate_user(id);
     state
         .db
         .log_event(
@@ -578,6 +587,7 @@ pub async fn delete_user(
     }
     let removed = state.db.set_user_active(id, false).await?;
     state.session_hashes.remove_many(&removed);
+    state.authz_cache.invalidate_user(id);
     state
         .db
         .log_event(

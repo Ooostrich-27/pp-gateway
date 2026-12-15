@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use axum::{
     extract::State,
@@ -40,11 +41,12 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap) -> AppRes
     if request_path(gateway_app).is_none() {
         return Err(ApiError::Forbidden("未登记的路径".to_string()));
     }
-    let apps = state
-        .apps
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
+    let apps = Arc::clone(
+        &state
+            .apps
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
     let Some(app) = match_app(&apps, path) else {
         return Err(ApiError::Forbidden("未登记的路径".to_string()));
     };
@@ -62,30 +64,70 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap) -> AppRes
     if !state.session_hashes.contains(&token_hash) {
         return Err(ApiError::Unauthorized("登录已失效，请重新登录".to_string()));
     }
+    if let Some(cached) = state.authz_cache.get(&token_hash, app.id) {
+        if !cached.allowed {
+            return Err(ApiError::Forbidden("没有该试用权限".to_string()));
+        }
+        note_allow(&state, cached.user_id, app.id);
+        return Ok(allow_response(cached.user_id, &cached.role, &app.slug));
+    }
+    let cache_generation = state.authz_cache.generation();
     let Some(user) = state.db.access_by_session(&token_hash, app.id).await? else {
         if !state.db.live_session(&token_hash).await? {
             state.session_hashes.remove(&token_hash);
+            state.authz_cache.invalidate_token(&token_hash);
         }
         return Err(ApiError::Unauthorized("登录已失效，请重新登录".to_string()));
     };
-    if !trial_allowed(&user) {
+    let remaining = grant_remaining(&user);
+    let allowed = trial_allowed(&user) && remaining != Some(Duration::ZERO);
+    state.authz_cache.insert(
+        &token_hash,
+        app.id,
+        user.id,
+        &user.role,
+        allowed,
+        remaining,
+        cache_generation,
+    );
+    if !allowed {
         note_no_grant(&state, user.id, app.id, client_ip(&headers));
         return Err(ApiError::Forbidden("没有该试用权限".to_string()));
     }
 
     note_allow(&state, user.id, app.id);
+    Ok(allow_response(user.id, &user.role, &app.slug))
+}
+
+fn allow_response(user_id: i64, role: &str, slug: &str) -> Response {
     let mut response = StatusCode::OK.into_response();
     let headers_mut = response.headers_mut();
-    if let Ok(value) = user.id.to_string().parse() {
+    if let Ok(value) = user_id.to_string().parse() {
         let _ = headers_mut.insert("x-user-id", value);
     }
-    if let Ok(value) = user.role.parse() {
+    if let Ok(value) = role.parse() {
         let _ = headers_mut.insert("x-user-role", value);
     }
-    if let Ok(value) = app.slug.parse() {
+    if let Ok(value) = slug.parse() {
         let _ = headers_mut.insert("x-app-slug", value);
     }
-    Ok(response)
+    response
+}
+
+fn grant_remaining(user: &SessionAccess) -> Option<Duration> {
+    if user.role == "admin" {
+        return None;
+    }
+    let text = user.expires_at.as_deref()?;
+    let expiry_unix = utc_datetime_to_unix(text)?;
+    remaining_until(expiry_unix, SystemTime::now())
+}
+
+fn remaining_until(expiry_unix: i64, now: SystemTime) -> Option<Duration> {
+    let expiry = SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(
+        u64::try_from(expiry_unix).ok()?,
+    ))?;
+    Some(expiry.duration_since(now).unwrap_or(Duration::ZERO))
 }
 
 pub fn match_app<'a>(apps: &'a [AppView], original_uri: &str) -> Option<&'a AppView> {
@@ -134,9 +176,12 @@ fn note_no_grant(state: &AppState, user_id: i64, app_id: i64, ip: Option<String>
 }
 
 fn note_allow(state: &AppState, user_id: i64, app_id: i64) {
+    let record_allow_event = state
+        .allow_tracker
+        .should_record_daily_allow(user_id, app_id);
     let db = Arc::clone(&state.db);
     tokio::spawn(async move {
-        if let Err(error) = db.touch_usage(user_id, app_id).await {
+        if let Err(error) = db.touch_usage(user_id, app_id, record_allow_event).await {
             tracing::warn!(%error, "app_usage");
         }
     });
@@ -156,8 +201,9 @@ fn token_eq(expected: &str, got: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{match_app, trial_allowed};
+    use super::{match_app, remaining_until, trial_allowed};
     use crate::domain::{AppView, SessionAccess};
+    use std::time::{Duration, SystemTime};
 
     fn app(id: i64, prefix: &str) -> AppView {
         AppView {
@@ -229,5 +275,12 @@ mod tests {
         )));
         assert!(!trial_allowed(&access("user", 1, Some("not-a-time"), 1)));
         assert!(!trial_allowed(&access("user", 1, None, 0)));
+    }
+
+    #[test]
+    fn grant_cache_remaining_time_preserves_subsecond_expiry() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_millis(100_900);
+        assert_eq!(remaining_until(101, now), Some(Duration::from_millis(100)));
+        assert_eq!(remaining_until(100, now), Some(Duration::ZERO));
     }
 }
