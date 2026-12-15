@@ -187,6 +187,24 @@ jobs:
           python3 -m http.server 9002 --bind 127.0.0.1 --directory examples/static-upstream/beta &
           sudo mkdir -p /var/lib/pp-gateway/nginx
           sudo chmod 1777 /var/lib/pp-gateway/nginx
+          docker run -d --name pp-gateway-nginx --network host \
+            -e INTERNAL_AUTH_TOKEN=${INTERNAL_AUTH_TOKEN} \
+            -e AUTHZ_OK_CACHE_SECONDS=1 \
+            -e NGINX_GENERATED_DIR=/etc/nginx/generated \
+            -v /var/lib/pp-gateway/nginx:/etc/nginx/generated \
+            pp-gateway-nginx:ci
+          nginx_ready=0
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8080/internal/stub_status >/dev/null; then
+              nginx_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$nginx_ready" -ne 1 ]; then
+            echo "Nginx did not become ready at /internal/stub_status" >&2
+            exit 1
+          fi
           docker run -d --name pp-gateway-auth --network host \
             -e BIND_HOST=127.0.0.1 \
             -e PORT=3001 \
@@ -201,18 +219,18 @@ jobs:
             -e NGINX_GENERATED_DIR=/var/lib/pp-gateway/nginx \
             -v /var/lib/pp-gateway/nginx:/var/lib/pp-gateway/nginx \
             pp-gateway-auth:ci
-          docker run -d --name pp-gateway-nginx --network host \
-            -e INTERNAL_AUTH_TOKEN=${INTERNAL_AUTH_TOKEN} \
-            -e AUTHZ_OK_CACHE_SECONDS=1 \
-            -e NGINX_GENERATED_DIR=/etc/nginx/generated \
-            -v /var/lib/pp-gateway/nginx:/etc/nginx/generated \
-            pp-gateway-nginx:ci
+          auth_ready=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3001/health; then
+              auth_ready=1
               break
             fi
             sleep 2
           done
+          if [ "$auth_ready" -ne 1 ]; then
+            echo "pp-gateway-auth did not become ready at /health" >&2
+            exit 1
+          fi
           docker exec \
             -e BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD} \
             -e BOOTSTRAP_ADMIN_EMAIL=admin@example.com \
