@@ -52,7 +52,10 @@ pub async fn list_users(
         return Err(ApiError::TooMany("请求太频繁".to_string()));
     }
     let page = query.page.unwrap_or(1);
-    let limit = query.limit.unwrap_or(MAX_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT);
+    let limit = query
+        .limit
+        .unwrap_or(MAX_LIST_LIMIT)
+        .clamp(1, MAX_LIST_LIMIT);
     let (users, total) = state.db.list_users(page, limit, query.q.as_deref()).await?;
     Ok(Json(json!({
         "users": users,

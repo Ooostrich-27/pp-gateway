@@ -225,8 +225,9 @@ impl Db {
             .map_err(internal)?;
         if !app_ids.is_empty() {
             let values = vec!["(?, ?, NULL)"; app_ids.len()].join(",");
-            let insert_sql =
-                format!("INSERT INTO user_app_grants (user_id, app_id, expires_at) VALUES {values}");
+            let insert_sql = format!(
+                "INSERT INTO user_app_grants (user_id, app_id, expires_at) VALUES {values}"
+            );
             let mut insert_query = sqlx::query(&insert_sql);
             for app_id in app_ids {
                 insert_query = insert_query.bind(user_id).bind(app_id);

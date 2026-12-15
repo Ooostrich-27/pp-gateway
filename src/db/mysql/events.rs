@@ -143,9 +143,8 @@ impl Db {
         if query.action.is_some() {
             filters.push_str(" AND e.action = ?");
         }
-        let count_sql = format!(
-            "SELECT CAST(COUNT(*) AS UNSIGNED) FROM events e WHERE 1=1{filters}"
-        );
+        let count_sql =
+            format!("SELECT CAST(COUNT(*) AS UNSIGNED) FROM events e WHERE 1=1{filters}");
         let mut count_query = sqlx::query_scalar::<_, u64>(&count_sql);
         if let Some(actor_id) = query.actor_id {
             count_query = count_query.bind(actor_id);

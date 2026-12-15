@@ -124,9 +124,8 @@ fn grant_remaining(user: &SessionAccess) -> Option<Duration> {
 }
 
 fn remaining_until(expiry_unix: i64, now: SystemTime) -> Option<Duration> {
-    let expiry = SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(
-        u64::try_from(expiry_unix).ok()?,
-    ))?;
+    let expiry = SystemTime::UNIX_EPOCH
+        .checked_add(Duration::from_secs(u64::try_from(expiry_unix).ok()?))?;
     Some(expiry.duration_since(now).unwrap_or(Duration::ZERO))
 }
 
