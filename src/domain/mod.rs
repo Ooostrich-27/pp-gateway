@@ -17,8 +17,38 @@ pub struct Profile {
     pub department: String,
     pub industry: String,
     pub bio: String,
+    pub company_size: String,
+    pub use_case: String,
+    pub referral_source: String,
     pub email: String,
     pub phone: String,
+}
+
+impl Profile {
+    pub fn with_commercial_fields(
+        mut self,
+        company_size: &str,
+        use_case: &str,
+        referral_source: &str,
+    ) -> Result<Self, String> {
+        let extras = [
+            ("团队规模", company_size, 32),
+            ("试用场景", use_case, 120),
+            ("了解渠道", referral_source, 64),
+        ];
+        for (label, value, limit) in extras {
+            if value.chars().count() > limit {
+                return Err(format!("{label}最多 {limit} 个字符"));
+            }
+            if value.chars().any(char::is_control) {
+                return Err(format!("{label}不能包含控制字符"));
+            }
+        }
+        self.company_size = company_size.to_string();
+        self.use_case = use_case.to_string();
+        self.referral_source = referral_source.to_string();
+        Ok(self)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -30,6 +60,9 @@ pub struct UserView {
     pub department: String,
     pub industry: String,
     pub bio: String,
+    pub company_size: String,
+    pub use_case: String,
+    pub referral_source: String,
     pub email: String,
     pub phone: String,
     pub role: String,
@@ -46,6 +79,9 @@ pub struct UserRow {
     pub department: String,
     pub industry: String,
     pub bio: String,
+    pub company_size: String,
+    pub use_case: String,
+    pub referral_source: String,
     pub email: String,
     pub phone: String,
     pub role: String,
@@ -64,6 +100,9 @@ impl UserRow {
             department: self.department.clone(),
             industry: self.industry.clone(),
             bio: self.bio.clone(),
+            company_size: self.company_size.clone(),
+            use_case: self.use_case.clone(),
+            referral_source: self.referral_source.clone(),
             email: self.email.clone(),
             phone: self.phone.clone(),
             role: self.role.clone(),
@@ -128,6 +167,12 @@ pub struct CreateUserBody {
     pub industry: String,
     #[serde(default)]
     pub bio: String,
+    #[serde(default)]
+    pub company_size: String,
+    #[serde(default)]
+    pub use_case: String,
+    #[serde(default)]
+    pub referral_source: String,
     pub email: String,
     pub phone: String,
 }
@@ -286,6 +331,9 @@ pub fn check_profile(
         department: department.to_string(),
         industry: industry.to_string(),
         bio: bio.to_string(),
+        company_size: String::new(),
+        use_case: String::new(),
+        referral_source: String::new(),
         email: check_email(email)?,
         phone: check_phone(phone)?,
     })
@@ -324,6 +372,9 @@ pub struct ProfileBody {
     pub department: Option<String>,
     pub industry: Option<String>,
     pub bio: Option<String>,
+    pub company_size: Option<String>,
+    pub use_case: Option<String>,
+    pub referral_source: Option<String>,
     pub email: Option<String>,
     pub phone: Option<String>,
 }
@@ -342,6 +393,12 @@ pub struct RegisterBody {
     pub industry: String,
     #[serde(default)]
     pub bio: String,
+    #[serde(default)]
+    pub company_size: String,
+    #[serde(default)]
+    pub use_case: String,
+    #[serde(default)]
+    pub referral_source: String,
     #[serde(default)]
     pub email: String,
     #[serde(default)]
@@ -367,11 +424,23 @@ pub struct NoteBody {
     pub content: String,
     #[serde(default)]
     pub app_id: Option<i64>,
+    #[serde(default)]
+    pub category: String,
+}
+
+pub fn check_note_category(raw: &str) -> Result<&'static str, String> {
+    match raw.trim() {
+        "" | "feedback" => Ok("feedback"),
+        "bug" => Ok("bug"),
+        "feature" => Ok("feature"),
+        "intent" => Ok("intent"),
+        _ => Err("留言分类只能是 feedback、bug、feature 或 intent".to_string()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::check_upstream;
+    use super::{check_note_category, check_upstream};
 
     #[test]
     fn upstream_is_loopback_and_not_reserved() {
@@ -380,5 +449,15 @@ mod tests {
         assert!(check_upstream("127.0.0.1", 0, &[]).is_err());
         assert!(check_upstream("127.0.0.1", 3001, &[3001, 8080]).is_err());
         assert!(check_upstream("127.0.0.1", 8080, &[3001, 8080]).is_err());
+    }
+
+    #[test]
+    fn note_categories_are_validated_and_default_to_feedback() {
+        assert_eq!(check_note_category("").unwrap(), "feedback");
+        assert_eq!(check_note_category(" feedback ").unwrap(), "feedback");
+        assert_eq!(check_note_category("bug").unwrap(), "bug");
+        assert_eq!(check_note_category("feature").unwrap(), "feature");
+        assert_eq!(check_note_category("intent").unwrap(), "intent");
+        assert!(check_note_category("other").is_err());
     }
 }

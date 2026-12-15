@@ -17,6 +17,7 @@ mod usage;
 mod users;
 
 pub use apps::PendingApp;
+pub use events::EventListQuery;
 
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlSslMode};
 
@@ -26,11 +27,13 @@ use crate::{
 };
 
 pub(crate) const USER_COLUMNS: &str = "\
-CAST(id AS SIGNED) AS id, username, company, title, department, industry, bio, email, phone, \
+CAST(id AS SIGNED) AS id, username, company, title, department, industry, bio, \
+company_size, use_case, referral_source, email, phone, \
 role, active, password_hash, CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_at";
 
 pub(crate) const USER_VIEW_COLUMNS: &str = "\
-CAST(id AS SIGNED) AS id, username, company, title, department, industry, bio, email, phone, \
+CAST(id AS SIGNED) AS id, username, company, title, department, industry, bio, \
+company_size, use_case, referral_source, email, phone, \
 role, active, CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_at";
 
 const SCHEMA_PROBE: &str = "\

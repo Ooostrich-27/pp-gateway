@@ -6,7 +6,7 @@ use axum::{
 use serde_json::json;
 
 use crate::{
-    domain::NoteBody,
+    domain::{check_note_category, NoteBody},
     error::{ApiError, AppResult},
     state::AppState,
 };
@@ -36,6 +36,7 @@ pub async fn create(
     if content.chars().count() > 2000 {
         return Err(ApiError::BadRequest("内容最多 2000 字".to_string()));
     }
+    let category = check_note_category(&body.category).map_err(ApiError::BadRequest)?;
     if let Some(app_id) = body.app_id {
         require_positive(app_id)?;
         if !state.db.app_exists(app_id).await? {
@@ -46,7 +47,10 @@ pub async fn create(
             return Err(ApiError::Forbidden("没有该试用权限".to_string()));
         }
     }
-    let note = state.db.create_note(user.id, content, body.app_id).await?;
+    let note = state
+        .db
+        .create_note(user.id, content, body.app_id, category)
+        .await?;
     Ok((StatusCode::CREATED, Json(json!({ "note": note }))))
 }
 

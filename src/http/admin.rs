@@ -9,6 +9,7 @@ use serde_json::json;
 
 use crate::{
     auth::{hash_password_off_thread, require_admin},
+    db::EventListQuery,
     domain::{
         check_password, check_profile, check_slug, check_upstream, check_username, exact_role,
         first_conflicting_pair, grant_expiry_utc, AppView, CreateAppBody, CreateUserBody,
@@ -21,12 +22,18 @@ use crate::{
 
 use super::{client_ip, normalize_prefix, require_origin, require_positive};
 
+const MAX_LIST_LIMIT: u32 = 500;
+
 #[derive(Debug, serde::Deserialize)]
 pub struct PageQuery {
     #[serde(default)]
     page: Option<u32>,
     #[serde(default)]
     limit: Option<u32>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    before_id: Option<i64>,
     #[serde(default)]
     actor_id: Option<i64>,
     #[serde(default)]
@@ -45,13 +52,13 @@ pub async fn list_users(
         return Err(ApiError::TooMany("请求太频繁".to_string()));
     }
     let page = query.page.unwrap_or(1);
-    let limit = query.limit.unwrap_or(100);
-    let (users, total) = state.db.list_users(page, limit).await?;
+    let limit = query.limit.unwrap_or(MAX_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT);
+    let (users, total) = state.db.list_users(page, limit, query.q.as_deref()).await?;
     Ok(Json(json!({
         "users": users,
         "total": total,
         "page": page.max(1),
-        "limit": limit.clamp(1, 100),
+        "limit": limit,
     })))
 }
 
@@ -75,6 +82,13 @@ pub async fn create_user(
         body.email.trim(),
         body.phone.trim(),
     )
+    .and_then(|profile| {
+        profile.with_commercial_fields(
+            body.company_size.trim(),
+            body.use_case.trim(),
+            body.referral_source.trim(),
+        )
+    })
     .map_err(ApiError::BadRequest)?;
     let hash = hash_password_off_thread(&state.password_slots, &body.password).await?;
     let user = state
@@ -473,16 +487,25 @@ pub async fn list_events(
         None => None,
     };
     let page = query.page.unwrap_or(1);
-    let limit = query.limit.unwrap_or(50);
-    let (events, total) = state
+    let limit = query.limit.unwrap_or(50).clamp(1, MAX_LIST_LIMIT);
+    let before_id = query.before_id.filter(|id| *id > 0);
+    let (events, total, next_cursor) = state
         .db
-        .list_events(page, limit, query.actor_id, query.target_user_id, action)
+        .list_events(EventListQuery {
+            page,
+            limit,
+            before_id,
+            actor_id: query.actor_id,
+            target_user_id: query.target_user_id,
+            action,
+        })
         .await?;
     Ok(Json(json!({
         "events": events,
         "total": total,
         "page": page.max(1),
-        "limit": limit.clamp(1, 100),
+        "limit": limit,
+        "next_cursor": next_cursor,
     })))
 }
 

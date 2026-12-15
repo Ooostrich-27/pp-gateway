@@ -10,6 +10,7 @@ pub struct NoteView {
     pub id: i64,
     pub content: String,
     pub app_id: Option<i64>,
+    pub category: String,
     pub created_at: i64,
 }
 
@@ -17,7 +18,7 @@ impl Db {
     pub async fn list_notes(&self, user_id: i64) -> AppResult<Vec<NoteView>> {
         sqlx::query_as::<_, NoteView>(
             "SELECT CAST(id AS SIGNED) AS id, content, \
-                    CAST(app_id AS SIGNED) AS app_id, \
+                    CAST(app_id AS SIGNED) AS app_id, category, \
                     CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_at \
              FROM notes WHERE user_id = ? ORDER BY id DESC LIMIT 100",
         )
@@ -32,6 +33,7 @@ impl Db {
         user_id: i64,
         content: &str,
         app_id: Option<i64>,
+        category: &str,
     ) -> AppResult<NoteView> {
         let mut tx = self.pool.begin().await.map_err(internal)?;
         let locked: Option<i64> =
@@ -52,17 +54,20 @@ impl Db {
         if count >= 100 {
             return Err(ApiError::BadRequest("备忘最多 100 条".to_string()));
         }
-        let result = sqlx::query("INSERT INTO notes (user_id, content, app_id) VALUES (?, ?, ?)")
-            .bind(user_id)
-            .bind(content)
-            .bind(app_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
+        let result = sqlx::query(
+            "INSERT INTO notes (user_id, content, app_id, category) VALUES (?, ?, ?, ?)",
+        )
+        .bind(user_id)
+        .bind(content)
+        .bind(app_id)
+        .bind(category)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
         let id = super::inserted_id(result)?;
         let note = sqlx::query_as::<_, NoteView>(
             "SELECT CAST(id AS SIGNED) AS id, content, \
-                    CAST(app_id AS SIGNED) AS app_id, \
+                    CAST(app_id AS SIGNED) AS app_id, category, \
                     CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_at \
              FROM notes WHERE id = ? AND user_id = ?",
         )

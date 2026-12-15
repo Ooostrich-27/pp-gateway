@@ -179,6 +179,7 @@ async fn delete_token_hashes(
 
 fn view_columns_qualified() -> &'static str {
     "CAST(u.id AS SIGNED) AS id, u.username, u.company, u.title, \
-     u.department, u.industry, u.bio, u.email, u.phone, u.role, u.active, \
+     u.department, u.industry, u.bio, u.company_size, u.use_case, u.referral_source, \
+     u.email, u.phone, u.role, u.active, \
      CAST(UNIX_TIMESTAMP(u.created_at) AS SIGNED) AS created_at"
 }
