@@ -183,6 +183,22 @@ jobs:
         env:
           NGINX_GENERATED_DIR: /var/lib/pp-gateway/nginx
         run: |
+          diagnose_container() {
+            name=$1
+            echo "--- ${name} container state ---" >&2
+            docker inspect --format '{{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$name" >&2 || true
+            docker logs --tail 100 "$name" 2>&1 || true
+            if [ "$name" = "pp-gateway-nginx" ]; then
+              diag_dir=$(mktemp -d)
+              if docker cp "$name:/var/log/nginx/error.log" "$diag_dir/error.log" >/dev/null 2>&1; then
+                echo "--- Nginx error log (last 100 lines) ---" >&2
+                tail -n 100 "$diag_dir/error.log" >&2 || true
+              else
+                echo "Nginx error log unavailable" >&2
+              fi
+              rm -rf "$diag_dir"
+            fi
+          }
           python3 -m http.server 9001 --bind 127.0.0.1 --directory examples/static-upstream/alpha &
           python3 -m http.server 9002 --bind 127.0.0.1 --directory examples/static-upstream/beta &
           sudo mkdir -p /var/lib/pp-gateway/nginx
@@ -203,6 +219,7 @@ jobs:
           done
           if [ "$nginx_ready" -ne 1 ]; then
             echo "Nginx did not become ready at /internal/stub_status" >&2
+            diagnose_container pp-gateway-nginx
             exit 1
           fi
           docker run -d --name pp-gateway-auth --network host \
@@ -229,6 +246,8 @@ jobs:
           done
           if [ "$auth_ready" -ne 1 ]; then
             echo "pp-gateway-auth did not become ready at /health" >&2
+            diagnose_container pp-gateway-auth
+            diagnose_container pp-gateway-nginx
             exit 1
           fi
           docker exec \
@@ -241,8 +260,8 @@ jobs:
       - name: 失败时打印容器日志
         if: failure()
         run: |
-          docker logs pp-gateway-auth || true
-          docker logs pp-gateway-nginx || true
+          docker logs --tail 100 pp-gateway-auth || true
+          docker logs --tail 100 pp-gateway-nginx || true
 
       - name: 导出镜像压缩包
         if: startsWith(github.ref, 'refs/tags/v')
