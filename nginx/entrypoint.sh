@@ -44,6 +44,7 @@ chmod 644 "$LIVE/upstreams.conf" "$LIVE/locations.conf" || true
 
 INTERNAL_AUTH_TOKEN="$TOKEN" AUTHZ_OK_CACHE_SECONDS="$CACHE" awk '
   function replace_lit(s, pat, rep,    idx, plen) {
+    if (rep == pat) return s
     plen = length(pat)
     while ((idx = index(s, pat)) > 0) {
       s = substr(s, 1, idx - 1) rep substr(s, idx + plen)

@@ -29,6 +29,36 @@ jobs:
           bash -n deploy/deploy.sh
           bash -n nginx/entrypoint.sh
           bash -n examples/ci-smoke.sh
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          source = open("nginx/entrypoint.sh", encoding="utf-8").read()
+          match = re.search(
+              r"\bawk '\n(.*?)\n' /etc/nginx/nginx\.conf\.template > \"\$CONF\"",
+              source,
+              re.S,
+          )
+          if match is None:
+              raise SystemExit("could not find Nginx config substitution program")
+          env = os.environ.copy()
+          env["INTERNAL_AUTH_TOKEN"] = "ci-internal-token-0123456789"
+          env["AUTHZ_OK_CACHE_SECONDS"] = "1"
+          result = subprocess.run(
+              ["awk", match.group(1)],
+              input=open("nginx/nginx.conf", encoding="utf-8").read(),
+              text=True,
+              capture_output=True,
+              env=env,
+              timeout=5,
+              check=True,
+          )
+          if "proxy_cache_valid 200 1s;" not in result.stdout:
+              raise SystemExit("cache=1 substitution did not preserve the directive")
+          if result.stdout.count("{") != result.stdout.count("}"):
+              raise SystemExit("generated Nginx config has unbalanced braces")
+          PY
           bash deploy/check.sh
           work=$(mktemp -d)
           printf 'DB_PASSWORD=secret\r\nINTERNAL_AUTH_TOKEN=abcdefghijklmnop \n' > "$work/bad.env"
