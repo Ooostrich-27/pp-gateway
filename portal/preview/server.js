@@ -216,7 +216,7 @@ function queryOf(req) {
 
 function pageOf(params, fallbackLimit) {
   const page = Math.max(1, Number(params.get('page') || 1) || 1);
-  const limit = Math.min(100, Math.max(1, Number(params.get('limit') || fallbackLimit) || fallbackLimit));
+  const limit = Math.min(500, Math.max(1, Number(params.get('limit') || fallbackLimit) || fallbackLimit));
   return { page, limit };
 }
 
@@ -377,6 +377,9 @@ async function handle(req, res, path) {
       title,
       department: String(body.department ?? '').trim(),
       industry: String(body.industry ?? '').trim(),
+      company_size: String(body.company_size ?? '').trim(),
+      use_case: String(body.use_case ?? '').trim(),
+      referral_source: String(body.referral_source ?? '').trim(),
       bio: String(body.bio ?? '').trim(),
       email,
       phone,
@@ -418,6 +421,9 @@ async function handle(req, res, path) {
       title,
       department: String(body.department ?? user.department ?? '').trim(),
       industry: String(body.industry ?? user.industry ?? '').trim(),
+      company_size: String(body.company_size ?? user.company_size ?? '').trim(),
+      use_case: String(body.use_case ?? user.use_case ?? '').trim(),
+      referral_source: String(body.referral_source ?? user.referral_source ?? '').trim(),
       bio: String(body.bio ?? user.bio ?? '').trim(),
       email,
       phone,
@@ -454,6 +460,7 @@ async function handle(req, res, path) {
           user_id: note.user_id,
           username: author?.username || '已离开',
           app_id: note.app_id ?? null,
+          category: note.category || 'feedback',
         };
       });
     return send(res, 200, { notes });
@@ -472,7 +479,12 @@ async function handle(req, res, path) {
       appId = Number(body.app_id);
       if (!state.apps.some((app) => app.id === appId)) return send(res, 404, { error: '试用应用不存在' });
     }
-    const note = { id: state.nextNote, user_id: user.id, content, app_id: appId, created_at: now() };
+    const categoryInput = String(body.category ?? '').trim();
+    const category = categoryInput || 'feedback';
+    if (!['feedback', 'bug', 'feature', 'intent'].includes(category)) {
+      return send(res, 400, { error: '留言分类只能是 feedback、bug、feature 或 intent' });
+    }
+    const note = { id: state.nextNote, user_id: user.id, content, app_id: appId, category, created_at: now() };
     state.nextNote += 1;
     state.notes.unshift(note);
     return send(res, 201, {
@@ -483,6 +495,7 @@ async function handle(req, res, path) {
         user_id: user.id,
         username: user.username,
         app_id: appId,
+        category,
       },
     });
   }
@@ -504,11 +517,17 @@ async function handle(req, res, path) {
   const params = queryOf(req);
 
   if (req.method === 'GET' && path === '/api/admin/users') {
-    const { page, limit } = pageOf(params, 100);
+    const { page, limit } = pageOf(params, 500);
+    const q = String(params.get('q') || '').trim().toLowerCase();
+    const list = q
+      ? state.users.filter((u) =>
+          [u.username, u.company, u.industry, u.title].some((f) => String(f || '').toLowerCase().includes(q)),
+        )
+      : state.users;
     const start = (page - 1) * limit;
     return send(res, 200, {
-      users: state.users.slice(start, start + limit),
-      total: state.users.length,
+      users: list.slice(start, start + limit),
+      total: list.length,
       page,
       limit,
     });
@@ -538,6 +557,9 @@ async function handle(req, res, path) {
       title,
       department: String(body.department ?? '').trim(),
       industry: String(body.industry ?? '').trim(),
+      company_size: String(body.company_size ?? '').trim(),
+      use_case: String(body.use_case ?? '').trim(),
+      referral_source: String(body.referral_source ?? '').trim(),
       bio: String(body.bio ?? '').trim(),
       email,
       phone,
@@ -676,11 +698,16 @@ async function handle(req, res, path) {
       id: app.id,
       name: app.name,
       path_prefix: app.path_prefix,
+      granted_users: [5, 3, 2][index] ?? 0,
       testers: [3, 2, 1][index] ?? 0,
+      repeat_testers: [2, 1, 0][index] ?? 0,
       allow_hits: [8, 4, 1][index] ?? 0,
       last_seen: now() - 3600 * (index + 1),
       denies: [0, 4, 2][index] ?? 0,
       notes: [2, 1, 0][index] ?? 0,
+      bugs: [1, 0, 0][index] ?? 0,
+      features: [0, 1, 0][index] ?? 0,
+      intents: [1, 0, 0][index] ?? 0,
     }));
     return send(res, 200, {
       roster: state.users.length,
@@ -688,16 +715,73 @@ async function handle(req, res, path) {
       portal_people: 5,
       deny_count: apps.reduce((sum, app) => sum + app.denies, 0),
       apps,
+      funnel: {
+        registered_users: state.users.length,
+        granted_users: 10,
+        logged_in_users: 5,
+        active_trial_users: 4,
+        repeat_trial_users: 3,
+        feedback_users: 4,
+      },
       companies: [
-        { label: '北窗', people: 12 },
-        { label: '青田', people: 9 },
-        { label: '河岸', people: 7 },
-        { label: '未填公司', people: 4 },
+        { label: '北窗', people: 12, active_testers: 3 },
+        { label: '青田', people: 9, active_testers: 2 },
+        { label: '河岸', people: 7, active_testers: 2 },
+        { label: '未填公司', people: 4, active_testers: 0 },
       ],
       industries: [
-        { label: '互联网', people: 10 },
-        { label: '医疗', people: 6 },
+        { label: '互联网', people: 10, active_testers: 3 },
+        { label: '医疗', people: 6, active_testers: 2 },
       ],
+      company_sizes: [
+        { label: '21-100人', people: 18, active_testers: 4 },
+        { label: '101-500人', people: 14, active_testers: 3 },
+        { label: '1-20人', people: 12, active_testers: 1 },
+      ],
+      referral_sources: [
+        { label: '朋友推荐', people: 16, active_testers: 4 },
+        { label: '社区开源', people: 14, active_testers: 3 },
+        { label: '官网搜索', people: 10, active_testers: 1 },
+      ],
+      use_cases: [
+        { label: '内部提效', people: 20, active_testers: 4 },
+        { label: '技术选型', people: 14, active_testers: 3 },
+      ],
+      high_intent_leads: [
+        {
+          user_id: 3,
+          username: 'mei',
+          company: '青田',
+          company_size: '101-500人',
+          industry: '医疗',
+          title: '产品',
+          use_case: '临床流程验证',
+          referral_source: '朋友推荐',
+          apps_used: 2,
+          total_hits: 8,
+          notes_count: 1,
+          last_seen: now() - 7200,
+        },
+      ],
+      feedback_attribution: state.notes.map((n) => {
+        const u = state.users.find((x) => x.id === n.user_id);
+        const a = state.apps.find((x) => x.id === n.app_id);
+        return {
+          id: n.id,
+          category: n.category || 'feedback',
+          content: n.content,
+          created_at: n.created_at,
+          user_id: n.user_id,
+          username: u?.username || '—',
+          company: u?.company || '',
+          company_size: u?.company_size || '',
+          industry: u?.industry || '',
+          title: u?.title || '',
+          app_id: n.app_id ?? null,
+          app_name: a?.name || null,
+          allow_hits: n.app_id ? 4 : 0,
+        };
+      }),
       cross: [
         {
           user_id: 3,

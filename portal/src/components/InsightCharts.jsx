@@ -14,19 +14,19 @@ import {
   YAxis,
 } from 'recharts';
 
-const INK = '#1f1e1c';
-const SAGE = '#3d5c42';
-const CLAY = '#a3492f';
-const FAINT = '#6a6761';
-const PAPER = '#faf7f3';
-const HAIR = 'rgba(31, 30, 28, 0.06)';
-const AXIS = 'rgba(31, 30, 28, 0.16)';
+const INK = '#007aff';
+const SAGE = '#34c759';
+const CLAY = '#ff3b30';
+const FAINT = '#6e6e73';
+const PAPER = '#ffffff';
+const HAIR = 'rgba(0, 0, 0, 0.06)';
+const AXIS = 'rgba(0, 0, 0, 0.14)';
 const TICK = {
   fill: FAINT,
   fontSize: 12,
-  fontFamily: 'Newsreader, "Noto Serif SC", "Songti SC", SimSun, serif',
+  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif',
 };
-const MIX = ['#3d5c42', '#1f1e1c', '#8a6a4a', '#5e5d59', '#7a6a58', '#9a8b78'];
+const MIX = ['#007aff', '#34c759', '#ff9500', '#af52de', '#5ac8fa', '#5856d6'];
 
 function ChartTip({ active, payload, label, extra }) {
   if (!active || !payload?.length) return null;
@@ -65,13 +65,13 @@ export function DenyByAppChart({ rows }) {
           <YAxis
             type="category"
             dataKey="name"
-            width={64}
+            width={72}
             tick={TICK}
             axisLine={false}
             tickLine={false}
           />
-          <Tooltip cursor={{ fill: 'rgba(31, 30, 28, 0.04)' }} content={<ChartTip />} />
-          <Bar dataKey="count" name="被拒" fill={CLAY} radius={[0, 2, 2, 0]} maxBarSize={22}>
+          <Tooltip cursor={{ fill: 'rgba(0, 122, 255, 0.04)' }} content={<ChartTip />} />
+          <Bar dataKey="count" name="被拒" fill={CLAY} radius={[0, 6, 6, 0]} maxBarSize={20}>
             <LabelList dataKey="count" position="right" fill={FAINT} fontSize={12} />
           </Bar>
         </BarChart>
@@ -100,16 +100,36 @@ export function LoginTrendChart({ rows }) {
             content={<ChartTip />}
           />
           <Area
-            type="linear"
+            type="monotone"
             dataKey="logins"
             name="登录"
             stroke={INK}
-            strokeWidth={1.6}
-            fill="rgba(31, 30, 28, 0.08)"
+            strokeWidth={2}
+            fill="rgba(0, 122, 255, 0.12)"
             dot={false}
-            activeDot={{ r: 3, fill: CLAY, stroke: PAPER, strokeWidth: 1 }}
+            activeDot={{ r: 4, fill: INK, stroke: PAPER, strokeWidth: 2 }}
           />
         </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function SegmentCompareChart({ rows }) {
+  const tall = Math.max(220, rows.length * 42);
+  return (
+    <div className="insight__plot" style={{ height: tall }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 24, left: 0, bottom: 4 }} barGap={3}>
+          {grid()}
+          <XAxis type="number" hide allowDecimals={false} />
+          <YAxis type="category" dataKey="label" width={88} tick={TICK} axisLine={false} tickLine={false} />
+          <Tooltip cursor={{ fill: 'rgba(0, 122, 255, 0.04)' }} content={<ChartTip />} />
+          <Bar dataKey="people" name="注册人数" fill="rgba(0, 122, 255, 0.35)" radius={[0, 5, 5, 0]} maxBarSize={14} />
+          <Bar dataKey="active_testers" name="实际试用" fill={SAGE} radius={[0, 5, 5, 0]} maxBarSize={14}>
+            <LabelList dataKey="active_testers" position="right" fill={FAINT} fontSize={11} />
+          </Bar>
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );
@@ -135,9 +155,9 @@ export function GrantFlowChart({ rows, byApp = false }) {
             axisLine={false}
             tickLine={false}
           />
-          <Tooltip cursor={{ fill: 'rgba(31, 30, 28, 0.04)' }} content={<ChartTip />} />
+          <Tooltip cursor={{ fill: 'rgba(0, 122, 255, 0.04)' }} content={<ChartTip />} />
           <Bar dataKey="grants" name="授予" stackId="flow" fill={SAGE} maxBarSize={28} radius={[0, 0, 0, 0]} />
-          <Bar dataKey="revokes" name="收回" stackId="flow" fill={INK} maxBarSize={28} radius={[2, 2, 0, 0]} />
+          <Bar dataKey="revokes" name="收回" stackId="flow" fill={INK} maxBarSize={28} radius={[4, 4, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -150,7 +170,8 @@ function MixTip({ active, payload }) {
   return (
     <div className="chart-tip">
       <p className="chart-tip__when">{row.label}</p>
-      <p>人数 {row.people}</p>
+      <p>注册人数 {row.people}</p>
+      {row.active_testers != null ? <p>实际试用 {row.active_testers}</p> : null}
     </div>
   );
 }
@@ -165,9 +186,9 @@ export function RosterMixChart({ rows }) {
               data={rows}
               dataKey="people"
               nameKey="label"
-              innerRadius="58%"
-              outerRadius="84%"
-              paddingAngle={1.6}
+              innerRadius="60%"
+              outerRadius="85%"
+              paddingAngle={2}
               startAngle={90}
               endAngle={-270}
               stroke={PAPER}

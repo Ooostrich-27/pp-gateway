@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import DataTable from '../../components/DataTable.jsx';
 import Pill from '../../components/Pill.jsx';
+import Select from '../../components/Select.jsx';
 import Who from '../../components/Who.jsx';
 import { ApiError, api } from '../../lib/api.js';
+import { PAGE_LIMIT_OPTIONS } from '../../lib/format.js';
 import { useResource } from '../../lib/useResource.js';
 
-const LIMIT = 20;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -53,10 +54,27 @@ function GrantCell({ state, expiresAt, busy, now, onGrant, onRevoke }) {
   const locked = Boolean(busy);
   if (state) {
     const when = expiryLabel(expiresAt, now);
+    const due = when === '到期';
     return (
       <div className="grant-cell">
-        <Pill tone="sage">已授权</Pill>
-        <span className={when === '到期' ? 'grant-when grant-when--due' : 'grant-when'}>{when}</span>
+        <Pill tone={due ? 'muted' : 'sage'}>{due ? '已到期' : '已授权'}</Pill>
+        {due ? (
+          <>
+            <input
+              className="grant-until"
+              type="date"
+              value={end}
+              aria-label="续期结束日期，当天仍可用，留空则不过期"
+              disabled={locked}
+              onChange={(event) => setEnd(event.target.value)}
+            />
+            <button type="button" className="act" disabled={locked} onClick={() => onGrant(end)}>
+              {busy === 'POST' ? '续期中' : '续期'}
+            </button>
+          </>
+        ) : (
+          <span className="grant-when">{when}</span>
+        )}
         <button type="button" className="act" disabled={locked} onClick={onRevoke}>
           {busy === 'DELETE' ? '收回中' : '收回'}
         </button>
@@ -83,7 +101,15 @@ function GrantCell({ state, expiresAt, busy, now, onGrant, onRevoke }) {
 
 export default function GrantsPanel() {
   const [page, setPage] = useState(1);
-  const users = useResource(`/api/admin/users?page=${page}&limit=${LIMIT}`);
+  const [limit, setLimit] = useState(50);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const usersQuery = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (search) params.set('q', search);
+    return `/api/admin/users?${params}`;
+  }, [page, limit, search]);
+  const users = useResource(usersQuery);
   const apps = useResource('/api/admin/apps');
   const [listed, setListed] = useState(null);
   const [stock, setStock] = useState(() => new Map());
@@ -123,7 +149,7 @@ export default function GrantsPanel() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [page, limit, search]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -229,6 +255,45 @@ export default function GrantsPanel() {
 
   return (
     <section className="panel">
+      <form
+        className="toolbar-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setPage(1);
+          setSearch(searchInput.trim());
+        }}
+      >
+        <div className="toolbar-row__search">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(event) => {
+              const val = event.target.value;
+              setSearchInput(val);
+              if (!val.trim() && search) {
+                setPage(1);
+                setSearch('');
+              }
+            }}
+            placeholder="筛选用户、公司或行业…"
+            aria-label="筛选用户"
+          />
+        </div>
+        <button type="submit" className="act act--strong">
+          筛选
+        </button>
+        <div className="toolbar-row__size">
+          <Select
+            aria-label="每页条数"
+            value={String(limit)}
+            onChange={(value) => {
+              setPage(1);
+              setLimit(Number(value));
+            }}
+            options={PAGE_LIMIT_OPTIONS}
+          />
+        </div>
+      </form>
       {!ready && !loadError && !error && <p className="empty-copy">正在读取…</p>}
       {(loadError || error) && (
         <p className="note note--bad" role="alert">
@@ -242,11 +307,11 @@ export default function GrantsPanel() {
           rows={userList}
           freezeFirst
           page={page}
-          pageSize={LIMIT}
+          pageSize={limit}
           total={users.data?.total ?? 0}
           onPage={setPage}
           loading={users.status === 'loading' && !users.data}
-          empty="还没有用户。"
+          empty={search ? '没有匹配的用户。' : '还没有用户。'}
         />
       )}
     </section>

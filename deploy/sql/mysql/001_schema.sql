@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS users (
     department VARCHAR(80) NOT NULL DEFAULT '',
     industry VARCHAR(80) NOT NULL DEFAULT '',
     bio VARCHAR(200) NOT NULL DEFAULT '',
+    company_size VARCHAR(32) NOT NULL DEFAULT '',
+    use_case VARCHAR(120) NOT NULL DEFAULT '',
+    referral_source VARCHAR(64) NOT NULL DEFAULT '',
     email VARCHAR(254) NOT NULL,
     phone CHAR(11) NOT NULL,
     role VARCHAR(16) NOT NULL DEFAULT 'user',
@@ -73,6 +76,8 @@ CREATE TABLE IF NOT EXISTS events (
     KEY idx_events_created (created_at),
     KEY idx_events_actor (actor_id),
     KEY idx_events_app (app_id),
+    KEY idx_events_action_created (action, created_at),
+    KEY idx_events_actor_app_action (actor_id, app_id, action, created_at),
     CONSTRAINT fk_events_actor FOREIGN KEY (actor_id) REFERENCES users (id),
     CONSTRAINT fk_events_target FOREIGN KEY (target_user_id) REFERENCES users (id),
     CONSTRAINT fk_events_app FOREIGN KEY (app_id) REFERENCES apps (id)
@@ -82,11 +87,14 @@ CREATE TABLE IF NOT EXISTS notes (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     user_id BIGINT UNSIGNED NOT NULL,
     app_id BIGINT UNSIGNED NULL,
+    category VARCHAR(24) NOT NULL DEFAULT 'feedback',
     content VARCHAR(2000) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_notes_user (user_id, id),
     KEY idx_notes_app (app_id),
+    KEY idx_notes_category (category),
+    CONSTRAINT chk_notes_category CHECK (category IN ('feedback', 'bug', 'feature', 'intent')),
     CONSTRAINT fk_notes_user FOREIGN KEY (user_id) REFERENCES users (id),
     CONSTRAINT fk_notes_app FOREIGN KEY (app_id) REFERENCES apps (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

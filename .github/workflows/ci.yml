@@ -29,6 +29,36 @@ jobs:
           bash -n deploy/deploy.sh
           bash -n nginx/entrypoint.sh
           bash -n examples/ci-smoke.sh
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          source = open("nginx/entrypoint.sh", encoding="utf-8").read()
+          match = re.search(
+              r"\bawk '\n(.*?)\n' /etc/nginx/nginx\.conf\.template > \"\$CONF\"",
+              source,
+              re.S,
+          )
+          if match is None:
+              raise SystemExit("could not find Nginx config substitution program")
+          env = os.environ.copy()
+          env["INTERNAL_AUTH_TOKEN"] = "ci-internal-token-0123456789"
+          env["AUTHZ_OK_CACHE_SECONDS"] = "1"
+          result = subprocess.run(
+              ["awk", match.group(1)],
+              input=open("nginx/nginx.conf", encoding="utf-8").read(),
+              text=True,
+              capture_output=True,
+              env=env,
+              timeout=5,
+              check=True,
+          )
+          if "proxy_cache_valid 200 1s;" not in result.stdout:
+              raise SystemExit("cache=1 substitution did not preserve the directive")
+          if result.stdout.count("{") != result.stdout.count("}"):
+              raise SystemExit("generated Nginx config has unbalanced braces")
+          PY
           bash deploy/check.sh
           work=$(mktemp -d)
           printf 'DB_PASSWORD=secret\r\nINTERNAL_AUTH_TOKEN=abcdefghijklmnop \n' > "$work/bad.env"
@@ -183,10 +213,61 @@ jobs:
         env:
           NGINX_GENERATED_DIR: /var/lib/pp-gateway/nginx
         run: |
+          diagnose_container() {
+            name=$1
+            echo "--- ${name} container state ---" >&2
+            docker inspect --format '{{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$name" >&2 || true
+            docker logs --tail 100 "$name" 2>&1 || true
+            if [ "$name" = "pp-gateway-nginx" ]; then
+              docker exec "$name" sh -c '
+                echo "--- Nginx container processes ---"
+                ps -o pid,ppid,stat,args
+                echo "--- Nginx port 8080 listeners ---"
+                if command -v ss >/dev/null 2>&1; then
+                  ss -lntp
+                elif command -v netstat >/dev/null 2>&1; then
+                  netstat -lntp
+                else
+                  grep -i ":1F90 " /proc/net/tcp /proc/net/tcp6 || true
+                fi
+                echo "--- Nginx master PID file ---"
+                if [ -r /tmp/nginx.pid ]; then cat /tmp/nginx.pid; else echo "missing"; fi
+                echo "--- Nginx config test ---"
+                nginx -t -c /tmp/nginx.conf 2>&1 || true
+                echo "--- Nginx error log ---"
+                if [ -L /var/log/nginx/error.log ]; then
+                  echo "symlink to $(readlink /var/log/nginx/error.log); see docker logs above"
+                elif [ -f /var/log/nginx/error.log ]; then
+                  tail -n 100 /var/log/nginx/error.log
+                else
+                  echo "not a regular log file"
+                fi
+              ' 2>&1 || true
+            fi
+          }
           python3 -m http.server 9001 --bind 127.0.0.1 --directory examples/static-upstream/alpha &
           python3 -m http.server 9002 --bind 127.0.0.1 --directory examples/static-upstream/beta &
           sudo mkdir -p /var/lib/pp-gateway/nginx
           sudo chmod 1777 /var/lib/pp-gateway/nginx
+          docker run -d --name pp-gateway-nginx --network host \
+            -e INTERNAL_AUTH_TOKEN=${INTERNAL_AUTH_TOKEN} \
+            -e AUTHZ_OK_CACHE_SECONDS=1 \
+            -e NGINX_GENERATED_DIR=/etc/nginx/generated \
+            -v /var/lib/pp-gateway/nginx:/etc/nginx/generated \
+            pp-gateway-nginx:ci
+          nginx_ready=0
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8080/internal/stub_status >/dev/null; then
+              nginx_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$nginx_ready" -ne 1 ]; then
+            echo "Nginx did not become ready at /internal/stub_status" >&2
+            diagnose_container pp-gateway-nginx
+            exit 1
+          fi
           docker run -d --name pp-gateway-auth --network host \
             -e BIND_HOST=127.0.0.1 \
             -e PORT=3001 \
@@ -201,18 +282,20 @@ jobs:
             -e NGINX_GENERATED_DIR=/var/lib/pp-gateway/nginx \
             -v /var/lib/pp-gateway/nginx:/var/lib/pp-gateway/nginx \
             pp-gateway-auth:ci
-          docker run -d --name pp-gateway-nginx --network host \
-            -e INTERNAL_AUTH_TOKEN=${INTERNAL_AUTH_TOKEN} \
-            -e AUTHZ_OK_CACHE_SECONDS=1 \
-            -e NGINX_GENERATED_DIR=/etc/nginx/generated \
-            -v /var/lib/pp-gateway/nginx:/etc/nginx/generated \
-            pp-gateway-nginx:ci
+          auth_ready=0
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3001/health; then
+              auth_ready=1
               break
             fi
             sleep 2
           done
+          if [ "$auth_ready" -ne 1 ]; then
+            echo "pp-gateway-auth did not become ready at /health" >&2
+            diagnose_container pp-gateway-auth
+            diagnose_container pp-gateway-nginx
+            exit 1
+          fi
           docker exec \
             -e BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD} \
             -e BOOTSTRAP_ADMIN_EMAIL=admin@example.com \
@@ -223,8 +306,8 @@ jobs:
       - name: 失败时打印容器日志
         if: failure()
         run: |
-          docker logs pp-gateway-auth || true
-          docker logs pp-gateway-nginx || true
+          docker logs --tail 100 pp-gateway-auth || true
+          docker logs --tail 100 pp-gateway-nginx || true
 
       - name: 导出镜像压缩包
         if: startsWith(github.ref, 'refs/tags/v')

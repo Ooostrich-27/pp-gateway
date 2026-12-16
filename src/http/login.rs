@@ -71,6 +71,7 @@ pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> AppRes
             }
             state.db.delete_session(&hash).await?;
             state.session_hashes.remove(&hash);
+            state.authz_cache.invalidate_token(&hash);
         }
     }
     let cookie = clear_cookie(&state.config)?;
@@ -143,7 +144,7 @@ async fn issue_session(
     let row = state.db.user_by_username(username).await?;
     let name_key = match &row {
         Some(user) => format!("login:id:{}", user.id),
-        None => format!("login:miss:{username}"),
+        None => format!("login:miss:{}", username.to_lowercase()),
     };
     if !state.login_limiter.allow(&name_key) {
         return Err(ApiError::TooMany("尝试次数过多".to_string()));

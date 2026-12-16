@@ -109,16 +109,40 @@ impl Db {
         Ok(found.is_some())
     }
 
-    pub async fn list_users(&self, page: u32, limit: u32) -> AppResult<(Vec<UserView>, u64)> {
+    pub async fn list_users(
+        &self,
+        page: u32,
+        limit: u32,
+        search: Option<&str>,
+    ) -> AppResult<(Vec<UserView>, u64)> {
         let page = page.max(1);
-        let limit = limit.clamp(1, 100);
+        let limit = limit.clamp(1, 500);
         let offset = u64::from(page - 1) * u64::from(limit);
-        let total: u64 = sqlx::query_scalar("SELECT CAST(COUNT(*) AS UNSIGNED) FROM users")
-            .fetch_one(&self.pool)
-            .await
-            .map_err(internal)?;
-        let sql = format!("SELECT {USER_VIEW_COLUMNS} FROM users ORDER BY id ASC LIMIT ? OFFSET ?");
-        let users = sqlx::query_as::<_, UserView>(&sql)
+        let pattern = search
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| format!("%{}%", escape_like(value)));
+        let where_sql = if pattern.is_some() {
+            " WHERE (username LIKE ? ESCAPE '!' OR company LIKE ? ESCAPE '!' \
+                    OR industry LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!')"
+        } else {
+            ""
+        };
+        let count_sql = format!("SELECT CAST(COUNT(*) AS UNSIGNED) FROM users{where_sql}");
+        let mut count_query = sqlx::query_scalar::<_, u64>(&count_sql);
+        if let Some(ref pat) = pattern {
+            count_query = count_query.bind(pat).bind(pat).bind(pat).bind(pat);
+        }
+        let total = count_query.fetch_one(&self.pool).await.map_err(internal)?;
+
+        let list_sql = format!(
+            "SELECT {USER_VIEW_COLUMNS} FROM users{where_sql} ORDER BY id ASC LIMIT ? OFFSET ?"
+        );
+        let mut list_query = sqlx::query_as::<_, UserView>(&list_sql);
+        if let Some(ref pat) = pattern {
+            list_query = list_query.bind(pat).bind(pat).bind(pat).bind(pat);
+        }
+        let users = list_query
             .bind(i64::from(limit))
             .bind(i64::try_from(offset).unwrap_or(i64::MAX))
             .fetch_all(&self.pool)
@@ -159,9 +183,9 @@ impl Db {
         let mut tx = self.pool.begin().await.map_err(internal)?;
         let result = sqlx::query(
             "INSERT INTO users \
-             (username, company, title, department, industry, bio, email, phone, role, active, \
-              password_hash) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
+             (username, company, title, department, industry, bio, company_size, use_case, \
+              referral_source, email, phone, role, active, password_hash) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
         )
         .bind(username)
         .bind(&profile.company)
@@ -169,6 +193,9 @@ impl Db {
         .bind(&profile.department)
         .bind(&profile.industry)
         .bind(&profile.bio)
+        .bind(&profile.company_size)
+        .bind(&profile.use_case)
+        .bind(&profile.referral_source)
         .bind(&profile.email)
         .bind(&profile.phone)
         .bind(role)
@@ -239,9 +266,9 @@ impl Db {
         let mut tx = self.pool.begin().await.map_err(internal)?;
         let result = sqlx::query(
             "INSERT INTO users \
-             (username, company, title, department, industry, bio, email, phone, role, active, \
-              password_hash) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', 1, ?)",
+             (username, company, title, department, industry, bio, company_size, use_case, \
+              referral_source, email, phone, role, active, password_hash) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', 1, ?)",
         )
         .bind(username)
         .bind(&profile.company)
@@ -249,6 +276,9 @@ impl Db {
         .bind(&profile.department)
         .bind(&profile.industry)
         .bind(&profile.bio)
+        .bind(&profile.company_size)
+        .bind(&profile.use_case)
+        .bind(&profile.referral_source)
         .bind(&profile.email)
         .bind(&profile.phone)
         .bind(password_hash)
@@ -307,16 +337,27 @@ impl Db {
             kept(incoming.email.as_deref(), &row.email),
             kept(incoming.phone.as_deref(), &row.phone),
         )
+        .and_then(|profile| {
+            profile.with_commercial_fields(
+                kept(incoming.company_size.as_deref(), &row.company_size),
+                kept(incoming.use_case.as_deref(), &row.use_case),
+                kept(incoming.referral_source.as_deref(), &row.referral_source),
+            )
+        })
         .map_err(ApiError::BadRequest)?;
         sqlx::query(
             "UPDATE users SET company = ?, title = ?, department = ?, industry = ?, bio = ?, \
-             email = ?, phone = ? WHERE id = ?",
+             company_size = ?, use_case = ?, referral_source = ?, email = ?, phone = ? \
+             WHERE id = ?",
         )
         .bind(&profile.company)
         .bind(&profile.title)
         .bind(&profile.department)
         .bind(&profile.industry)
         .bind(&profile.bio)
+        .bind(&profile.company_size)
+        .bind(&profile.use_case)
+        .bind(&profile.referral_source)
         .bind(&profile.email)
         .bind(&profile.phone)
         .bind(id)
@@ -330,6 +371,9 @@ impl Db {
         view.department = profile.department;
         view.industry = profile.industry;
         view.bio = profile.bio;
+        view.company_size = profile.company_size;
+        view.use_case = profile.use_case;
+        view.referral_source = profile.referral_source;
         view.email = profile.email;
         view.phone = profile.phone;
         Ok(view)
@@ -352,6 +396,20 @@ impl Db {
 
 fn kept<'a>(incoming: Option<&'a str>, current: &'a str) -> &'a str {
     incoming.map(str::trim).unwrap_or(current)
+}
+
+fn escape_like(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '!' | '%' | '_' => {
+                out.push('!');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 fn cli_db(error: sqlx::Error) -> ApiError {

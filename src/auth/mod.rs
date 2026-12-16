@@ -1,9 +1,11 @@
+mod authz_cache;
 mod cookie;
 mod login_lockout;
 mod password;
 mod rate_limit;
 mod session_hashes;
 
+pub use authz_cache::{AllowEventTracker, AuthzCache, AuthzCacheInsert};
 pub use cookie::{clear_cookie, current_user, read_cookie, require_admin, session_cookie};
 pub use login_lockout::{lock_peer, LockResult, LoginLockout, LOGIN_LOCK_MESSAGE};
 pub use password::{

@@ -4,23 +4,29 @@ import Pill from '../../components/Pill.jsx';
 import Select from '../../components/Select.jsx';
 import Who from '../../components/Who.jsx';
 import { api } from '../../lib/api.js';
-import { ACTION_LABELS, ACTION_TONES, EVENT_ACTIONS, eventDetail, formatWhen } from '../../lib/format.js';
+import {
+  ACTION_LABELS,
+  ACTION_TONES,
+  EVENT_ACTIONS,
+  PAGE_LIMIT_OPTIONS,
+  eventDetail,
+  formatWhen,
+} from '../../lib/format.js';
 import { useResource } from '../../lib/useResource.js';
 
-const LIMIT = 50;
-
 export default function EventsPanel() {
-  const users = useResource('/api/admin/users?page=1&limit=100');
+  const users = useResource('/api/admin/users?page=1&limit=500');
   const apps = useResource('/api/admin/apps');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(50);
   const [action, setAction] = useState('');
   const [actorId, setActorId] = useState('');
   const query = useMemo(() => {
-    const params = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (action) params.set('action', action);
     if (actorId) params.set('actor_id', actorId);
     return `/api/admin/events?${params}`;
-  }, [page, action, actorId]);
+  }, [page, limit, action, actorId]);
   const { data, error, reload, status } = useResource(query);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -47,7 +53,9 @@ export default function EventsPanel() {
     }
   }
 
-  function who(id) {
+  function actorName(row, idKey, nameKey) {
+    if (row[nameKey]) return row[nameKey];
+    const id = row[idKey];
     if (id == null) return '—';
     return userName[id] || `#${id}`;
   }
@@ -60,9 +68,24 @@ export default function EventsPanel() {
       width: 132,
       render: (row) => <Pill tone={ACTION_TONES[row.action] || 'muted'}>{ACTION_LABELS[row.action] || row.action}</Pill>,
     },
-    { key: 'actor_id', title: '操作者', width: 140, render: (row) => <Who name={who(row.actor_id)} /> },
-    { key: 'target_user_id', title: '对象', width: 140, render: (row) => <Who name={row.target_user_id ? who(row.target_user_id) : '—'} /> },
-    { key: 'app_id', title: '原型', width: 120, render: (row) => (row.app_id ? appName[row.app_id] || `#${row.app_id}` : '—') },
+    {
+      key: 'actor_id',
+      title: '操作者',
+      width: 140,
+      render: (row) => <Who name={actorName(row, 'actor_id', 'actor_username')} />,
+    },
+    {
+      key: 'target_user_id',
+      title: '对象',
+      width: 140,
+      render: (row) => <Who name={row.target_user_id ? actorName(row, 'target_user_id', 'target_username') : '—'} />,
+    },
+    {
+      key: 'app_id',
+      title: '原型',
+      width: 120,
+      render: (row) => row.app_name || (row.app_id ? appName[row.app_id] || `#${row.app_id}` : '—'),
+    },
     { key: 'detail', title: '说明', width: 160, render: (row) => eventDetail(row.detail) || '—' },
   ];
 
@@ -112,6 +135,20 @@ export default function EventsPanel() {
           />
         </div>
       </div>
+      <div className="toolbar-row">
+        <span className="quiet">单页展示</span>
+        <div className="toolbar-row__size">
+          <Select
+            aria-label="每页条数"
+            value={String(limit)}
+            onChange={(value) => {
+              setPage(1);
+              setLimit(Number(value));
+            }}
+            options={PAGE_LIMIT_OPTIONS}
+          />
+        </div>
+      </div>
       {(formError || error) && (
         <p className="note note--bad" role="alert">
           {formError || error}
@@ -123,7 +160,7 @@ export default function EventsPanel() {
         rows={events}
         page={page}
         onPage={setPage}
-        pageSize={LIMIT}
+        pageSize={limit}
         total={total}
         loading={status === 'loading' && !data}
         empty="没有符合条件的记录。"

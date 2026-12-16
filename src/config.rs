@@ -56,7 +56,7 @@ impl Config {
             db_user: required("DB_USER")?,
             db_password,
             db_name: required("DB_NAME")?,
-            db_pool_size: parse("DB_POOL_SIZE", 3)?,
+            db_pool_size: parse("DB_POOL_SIZE", 8)?,
             db_ssl: env_bool("DB_SSL", false)?,
             db_ssl_ca_file: env::var("DB_SSL_CA_FILE")
                 .ok()

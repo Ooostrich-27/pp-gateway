@@ -5,4 +5,4 @@
 
 mod mysql;
 
-pub use mysql::{Db, PendingApp};
+pub use mysql::{Db, EventListQuery, PendingApp};

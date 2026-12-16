@@ -81,6 +81,13 @@ async fn register(
         body.email.trim(),
         body.phone.trim(),
     )
+    .and_then(|profile| {
+        profile.with_commercial_fields(
+            body.company_size.trim(),
+            body.use_case.trim(),
+            body.referral_source.trim(),
+        )
+    })
     .map_err(ApiError::BadRequest)?;
     let ip = client_ip(headers).unwrap_or_else(|| "unknown".to_string());
     let ip_key = format!("register:ip:{ip}");

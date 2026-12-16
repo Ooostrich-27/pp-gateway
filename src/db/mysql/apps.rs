@@ -202,14 +202,17 @@ impl Db {
         if exists.is_none() {
             return Err(crate::error::ApiError::NotFound("用户不存在".to_string()));
         }
-        for app_id in app_ids {
-            let found: Option<i64> =
-                sqlx::query_scalar("SELECT CAST(id AS SIGNED) FROM apps WHERE id = ?")
-                    .bind(app_id)
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(internal)?;
-            if found.is_none() {
+        if !app_ids.is_empty() {
+            let placeholders = vec!["?"; app_ids.len()].join(",");
+            let check_sql = format!(
+                "SELECT CAST(COUNT(DISTINCT id) AS SIGNED) FROM apps WHERE id IN ({placeholders})"
+            );
+            let mut check_query = sqlx::query_scalar::<_, i64>(&check_sql);
+            for app_id in app_ids {
+                check_query = check_query.bind(app_id);
+            }
+            let found = check_query.fetch_one(&mut *tx).await.map_err(internal)?;
+            if usize::try_from(found).unwrap_or(0) != app_ids.len() {
                 return Err(crate::error::ApiError::NotFound(
                     "试用应用不存在".to_string(),
                 ));
@@ -220,15 +223,16 @@ impl Db {
             .execute(&mut *tx)
             .await
             .map_err(internal)?;
-        for app_id in app_ids {
-            sqlx::query(
-                "INSERT INTO user_app_grants (user_id, app_id, expires_at) VALUES (?, ?, NULL)",
-            )
-            .bind(user_id)
-            .bind(app_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
+        if !app_ids.is_empty() {
+            let values = vec!["(?, ?, NULL)"; app_ids.len()].join(",");
+            let insert_sql = format!(
+                "INSERT INTO user_app_grants (user_id, app_id, expires_at) VALUES {values}"
+            );
+            let mut insert_query = sqlx::query(&insert_sql);
+            for app_id in app_ids {
+                insert_query = insert_query.bind(user_id).bind(app_id);
+            }
+            insert_query.execute(&mut *tx).await.map_err(internal)?;
         }
         tx.commit().await.map_err(internal)?;
         Ok(())

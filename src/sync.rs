@@ -2,7 +2,7 @@
 
 use std::{
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::Serialize;
@@ -24,6 +24,14 @@ pub struct GatewayStatus {
 }
 
 pub async fn publish(apps: &[AppView], generated_dir: Option<&Path>) -> AppResult<GatewayStatus> {
+    publish_with_timeout(apps, generated_dir, Duration::from_secs(10)).await
+}
+
+pub async fn publish_with_timeout(
+    apps: &[AppView],
+    generated_dir: Option<&Path>,
+    timeout: Duration,
+) -> AppResult<GatewayStatus> {
     let prefixes: Vec<String> = apps.iter().map(|app| app.path_prefix.clone()).collect();
     if let Some((left, right)) = crate::domain::first_conflicting_pair(&prefixes) {
         return Err(ApiError::BadRequest(format!(
@@ -64,7 +72,7 @@ pub async fn publish(apps: &[AppView], generated_dir: Option<&Path>) -> AppResul
     )
     .await?;
 
-    match wait_status(root, &hash).await {
+    match wait_status(root, &hash, timeout).await {
         Ok(()) => Ok(GatewayStatus {
             conf_hash: hash,
             app_count: apps.len(),
@@ -82,9 +90,11 @@ pub async fn publish(apps: &[AppView], generated_dir: Option<&Path>) -> AppResul
     }
 }
 
-async fn wait_status(root: &Path, generation: &str) -> Result<(), String> {
+async fn wait_status(root: &Path, generation: &str, timeout: Duration) -> Result<(), String> {
     let path = root.join("status.json");
-    for _ in 0..50 {
+    let deadline = Instant::now() + timeout;
+    let mut attempt: u32 = 0;
+    loop {
         if let Ok(bytes) = tokio::fs::read(&path).await {
             if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                 let got = value.get("generation").and_then(|item| item.as_str());
@@ -102,17 +112,28 @@ async fn wait_status(root: &Path, generation: &str) -> Result<(), String> {
                 }
             }
         }
-        sleep(Duration::from_millis(200)).await;
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let step = match attempt {
+            0..=7 => Duration::from_millis(25),
+            8..=15 => Duration::from_millis(50),
+            16..=25 => Duration::from_millis(100),
+            _ => Duration::from_millis(200),
+        };
+        attempt = attempt.saturating_add(1);
+        sleep(step.min(deadline - now)).await;
     }
-    Err("等 Nginx 重载超时。本机开发可以不设 NGINX_GENERATED_DIR。".to_string())
+    Err("等 Nginx 重载超时。本机开发可以不设 Nginx 配置目录。".to_string())
 }
 
 async fn write_atomic(path: &Path, body: &str) -> AppResult<()> {
     let tmp = path.with_extension("tmp");
     tokio::fs::write(&tmp, body).await.map_err(internal)?;
-    tokio::fs::rename(&tmp, path).await.map_err(internal)?;
     // 冒烟在宿主上改写 staging。文件属主是容器用户，要做成任何人可写。
-    share_file(path)?;
+    share_file(&tmp)?;
+    tokio::fs::rename(&tmp, path).await.map_err(internal)?;
     Ok(())
 }
 

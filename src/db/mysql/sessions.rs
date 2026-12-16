@@ -138,8 +138,16 @@ impl Db {
             .await
             .map_err(internal)?
             .rows_affected();
-        if deleted == 0 && !self.user_exists(user_id).await? {
-            return Err(ApiError::NotFound("用户不存在".to_string()));
+        if deleted == 0 {
+            let exists: Option<i64> =
+                sqlx::query_scalar("SELECT CAST(id AS SIGNED) FROM users WHERE id = ?")
+                    .bind(user_id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(internal)?;
+            if exists.is_none() {
+                return Err(ApiError::NotFound("用户不存在".to_string()));
+            }
         }
         tx.commit().await.map_err(internal)?;
         Ok(hashes)
@@ -171,6 +179,7 @@ async fn delete_token_hashes(
 
 fn view_columns_qualified() -> &'static str {
     "CAST(u.id AS SIGNED) AS id, u.username, u.company, u.title, \
-     u.department, u.industry, u.bio, u.email, u.phone, u.role, u.active, \
+     u.department, u.industry, u.bio, u.company_size, u.use_case, u.referral_source, \
+     u.email, u.phone, u.role, u.active, \
      CAST(UNIX_TIMESTAMP(u.created_at) AS SIGNED) AS created_at"
 }
