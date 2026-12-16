@@ -189,14 +189,30 @@ jobs:
             docker inspect --format '{{.State.Status}} exit_code={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} error={{.State.Error}}' "$name" >&2 || true
             docker logs --tail 100 "$name" 2>&1 || true
             if [ "$name" = "pp-gateway-nginx" ]; then
-              diag_dir=$(mktemp -d)
-              if docker cp "$name:/var/log/nginx/error.log" "$diag_dir/error.log" >/dev/null 2>&1; then
-                echo "--- Nginx error log (last 100 lines) ---" >&2
-                tail -n 100 "$diag_dir/error.log" >&2 || true
-              else
-                echo "Nginx error log unavailable" >&2
-              fi
-              rm -rf "$diag_dir"
+              docker exec "$name" sh -c '
+                echo "--- Nginx container processes ---"
+                ps -o pid,ppid,stat,args
+                echo "--- Nginx port 8080 listeners ---"
+                if command -v ss >/dev/null 2>&1; then
+                  ss -lntp
+                elif command -v netstat >/dev/null 2>&1; then
+                  netstat -lntp
+                else
+                  grep -i ":1F90 " /proc/net/tcp /proc/net/tcp6 || true
+                fi
+                echo "--- Nginx master PID file ---"
+                if [ -r /tmp/nginx.pid ]; then cat /tmp/nginx.pid; else echo "missing"; fi
+                echo "--- Nginx config test ---"
+                nginx -t -c /tmp/nginx.conf 2>&1 || true
+                echo "--- Nginx error log ---"
+                if [ -L /var/log/nginx/error.log ]; then
+                  echo "symlink to $(readlink /var/log/nginx/error.log); see docker logs above"
+                elif [ -f /var/log/nginx/error.log ]; then
+                  tail -n 100 /var/log/nginx/error.log
+                else
+                  echo "not a regular log file"
+                fi
+              ' 2>&1 || true
             fi
           }
           python3 -m http.server 9001 --bind 127.0.0.1 --directory examples/static-upstream/alpha &
