@@ -69,6 +69,19 @@ write_status() {
   mv -f "$LIVE/status.json.tmp" "$LIVE/status.json"
 }
 
+wait_for_generation() {
+  _wait_generation=$1
+  _wait_attempt=0
+  while [ "$_wait_attempt" -lt 50 ]; do
+    if wget -q -O /dev/null "http://127.0.0.1:8080/internal/generation/$_wait_generation"; then
+      return 0
+    fi
+    _wait_attempt=$((_wait_attempt + 1))
+    sleep 0.1
+  done
+  return 1
+}
+
 copy_live() {
   cp "$STAGING/upstreams.conf" "$LIVE/upstreams.conf"
   cp "$STAGING/locations.conf" "$LIVE/locations.conf"
@@ -89,14 +102,21 @@ reload_once() {
       return 0
     fi
   fi
+  case "$generation" in
+    '' | *[!a-z0-9-]*)
+      return 0
+      ;;
+  esac
   cp -f "$LIVE/upstreams.conf" "$LIVE.bak/upstreams.conf"
   cp -f "$LIVE/locations.conf" "$LIVE.bak/locations.conf"
   copy_live
-  if nginx -t -c "$CONF" && nginx -s reload -c "$CONF"; then
+  printf 'location = /internal/generation/%s { allow 127.0.0.1; deny all; return 204; }\n' "$generation" >> "$LIVE/locations.conf"
+  if nginx -t -c "$CONF" && nginx -s reload -c "$CONF" && wait_for_generation "$generation"; then
     write_status "$(printf '{"generation":"%s","ok":true}' "$generation")"
   else
     cp -f "$LIVE.bak/upstreams.conf" "$LIVE/upstreams.conf"
     cp -f "$LIVE.bak/locations.conf" "$LIVE/locations.conf"
+    nginx -t -c "$CONF" && nginx -s reload -c "$CONF" || true
     write_status "$(printf '{"generation":"%s","ok":false,"error":"Nginx 没有接受这份配置"}' "$generation")"
   fi
 }
