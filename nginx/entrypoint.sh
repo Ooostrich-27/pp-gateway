@@ -73,7 +73,8 @@ wait_for_generation() {
   _wait_generation=$1
   _wait_attempt=0
   while [ "$_wait_attempt" -lt 50 ]; do
-    if wget -q -O /dev/null "http://127.0.0.1:8080/internal/generation/$_wait_generation"; then
+    _wait_response=$(wget -q -O - "http://127.0.0.1:8080/internal/generation/$_wait_generation" 2>/dev/null || true)
+    if [ "$_wait_response" = "pp-gateway-generation:$_wait_generation" ]; then
       return 0
     fi
     _wait_attempt=$((_wait_attempt + 1))
@@ -110,7 +111,7 @@ reload_once() {
   cp -f "$LIVE/upstreams.conf" "$LIVE.bak/upstreams.conf"
   cp -f "$LIVE/locations.conf" "$LIVE.bak/locations.conf"
   copy_live
-  printf 'location = /internal/generation/%s { allow 127.0.0.1; deny all; return 204; }\n' "$generation" >> "$LIVE/locations.conf"
+  printf 'location = /internal/generation/%s { allow 127.0.0.1; deny all; return 200 "pp-gateway-generation:%s"; }\n' "$generation" "$generation" >> "$LIVE/locations.conf"
   if nginx -t -c "$CONF" && nginx -s reload -c "$CONF" && wait_for_generation "$generation"; then
     write_status "$(printf '{"generation":"%s","ok":true}' "$generation")"
   else
