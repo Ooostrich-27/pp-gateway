@@ -1,0 +1,515 @@
+/* 试用者看到的页面：展厅首页和原型介绍。 */
+
+.gallery,
+.detail {
+  width: min(1120px, calc(100% - 64px));
+  margin-inline: auto;
+}
+
+/* 试用者最常点的按钮大一号。 */
+.tcard .btn,
+.detail .btn {
+  min-height: 42px;
+  padding: 0 20px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.art-cover,
+.art-icon {
+  display: block;
+}
+
+.art-cover {
+  width: 100%;
+  height: 100%;
+}
+
+.art-icon {
+  flex: none;
+}
+
+/* 展厅 */
+
+.gallery {
+  padding: 44px 0 96px;
+}
+
+.gallery__head h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(34px, 4.4vw, 48px);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.gallery__head p {
+  max-width: 34em;
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+.gallery section {
+  margin-top: 52px;
+}
+
+.gallery h2,
+.detail h2 {
+  margin: 0 0 20px;
+  font-family: var(--display);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.gallery__open,
+.gallery__more {
+  display: grid;
+  gap: 24px;
+}
+
+.gallery > .gallery__open {
+  margin-top: 52px;
+}
+
+.gallery__open {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+}
+
+.gallery__more {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+
+.tcard {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--card);
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 1px var(--hair-row),
+    0 20px 40px -32px rgba(74, 48, 30, 0.45);
+  transition: box-shadow 0.3s var(--ease);
+}
+
+.tcard:hover {
+  box-shadow:
+    0 0 0 1px var(--hair),
+    0 28px 48px -28px rgba(74, 48, 30, 0.5);
+}
+
+.tcard__cover {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+}
+
+.tcard--small .tcard__cover {
+  aspect-ratio: 2 / 1;
+}
+
+.tcard__cover .art-cover {
+  transition: transform 0.7s var(--ease);
+}
+
+.tcard:hover .art-cover {
+  transform: scale(1.03);
+}
+
+.tcard__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 24px 26px 26px;
+}
+
+.tcard--small .tcard__body {
+  padding: 18px 20px 20px;
+}
+
+.tcard__title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tcard--small .tcard__title {
+  gap: 12px;
+}
+
+.tcard h3 {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.tcard--small h3 {
+  font-size: 20px;
+}
+
+.tcard__line {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+.tcard--small .tcard__line {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.tcard__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding-top: 24px;
+}
+
+.tcard--small .tcard__foot {
+  padding-top: 18px;
+}
+
+.tcard__note {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.tcard__note--soon {
+  color: var(--accent);
+}
+
+.tcard__more {
+  color: var(--accent);
+  font-size: 15px;
+}
+
+.tcard__more:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (min-width: 801px) {
+  .tcard--wide {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    min-height: 380px;
+  }
+
+  .tcard--wide .tcard__cover {
+    aspect-ratio: auto;
+    height: 100%;
+  }
+
+  .tcard--wide .tcard__body {
+    justify-content: center;
+    padding: 44px;
+  }
+
+  .tcard--wide .tcard__foot {
+    justify-content: flex-start;
+    margin-top: 0;
+    padding-top: 32px;
+  }
+
+  .tcard--wide h3 {
+    font-size: 32px;
+  }
+}
+
+.tcard-wait {
+  min-height: 420px;
+  border-radius: 20px;
+  background: linear-gradient(100deg, #e9e0d1 20%, #f3ecdf 42%, #e9e0d1 64%);
+  background-size: 200% 100%;
+  animation: shine 1.4s ease infinite;
+}
+
+/* 原型介绍 */
+
+.detail {
+  padding: 32px 0 112px;
+}
+
+.detail__back {
+  display: inline-block;
+  margin-bottom: 20px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.detail__back::before {
+  content: '← ';
+}
+
+.detail__back:hover {
+  color: var(--ink);
+}
+
+.detail__cover {
+  height: clamp(200px, 30vw, 340px);
+  overflow: hidden;
+  border-radius: 24px;
+}
+
+.detail__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  margin: -44px 36px 0;
+}
+
+.detail__head .art-icon {
+  box-shadow: 0 0 0 5px var(--paper);
+}
+
+.detail__head h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.detail__head p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.detail__head > div {
+  min-width: 0;
+  padding-top: 58px;
+}
+
+.detail__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 64px;
+  margin: 48px 36px 0;
+}
+
+.detail__main > section + section {
+  margin-top: 52px;
+}
+
+.prose p {
+  max-width: 38em;
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.85;
+}
+
+.prose p + p {
+  margin-top: 16px;
+}
+
+.trysteps {
+  display: grid;
+  gap: 14px;
+  max-width: 38em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.trysteps li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 16px;
+  line-height: 1.7;
+  counter-increment: step;
+}
+
+.trysteps li::before {
+  content: counter(step);
+  color: var(--accent);
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.access {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 12px;
+  padding: 24px;
+  background: var(--card);
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 1px var(--hair-row),
+    0 20px 40px -32px rgba(74, 48, 30, 0.45);
+}
+
+.access form {
+  display: grid;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.access__state {
+  margin: 0;
+  font-family: var(--display);
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.access__state--soon {
+  color: var(--accent);
+}
+
+.access__copy {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.access .field__name {
+  font-size: 13px;
+}
+
+.talk textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.talk {
+  max-width: 640px;
+}
+
+.talk__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.talk__topics button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid rgba(31, 30, 28, 0.18);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.talk__topics button:hover {
+  color: var(--ink);
+}
+
+.talk__topics button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.talk textarea {
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(31, 30, 28, 0.16);
+  border-radius: 14px;
+  background: var(--card);
+  font-size: 16px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.talk__send {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.talk__send .note {
+  padding: 0;
+}
+
+.talk__list {
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk__list li {
+  padding: 16px 0;
+  border-top: 1px solid var(--hair);
+}
+
+.talk__list p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.talk__list .talk__meta {
+  margin-bottom: 4px;
+  color: var(--faint);
+  font-size: 13px;
+}
+
+@media (max-width: 800px) {
+  .gallery,
+  .detail {
+    width: calc(100% - 40px);
+  }
+
+  .gallery {
+    padding: 36px 0 72px;
+  }
+
+  .gallery section {
+    margin-top: 40px;
+  }
+
+  .detail__head {
+    gap: 16px;
+    margin: -34px 16px 0;
+  }
+
+  .detail__head .art-icon {
+    width: 68px;
+    height: 68px;
+  }
+
+  .detail__head > div {
+    padding-top: 44px;
+  }
+
+  .detail__head p {
+    font-size: 15px;
+  }
+
+  .detail__body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    margin: 32px 0 0;
+  }
+
+  /* 手机上先看到能不能进，再看介绍。 */
+  .access {
+    position: static;
+    order: -1;
+  }
+}

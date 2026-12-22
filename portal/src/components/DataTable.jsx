@@ -8,8 +8,9 @@ export default function DataTable({
   pageSize = 10,
   page: pageProp,
   onPage,
+  onPageSize,
   total: totalProp,
-  empty = '没有数据。',
+  empty = '这里还没有数据。',
   loading = false,
   freezeFirst = false,
 }) {
@@ -77,7 +78,7 @@ export default function DataTable({
             {loading ? (
               <tr>
                 <td colSpan={columns.length} className="dtable__empty">
-                  正在读取…
+                  正在加载，请稍等。
                 </td>
               </tr>
             ) : slice.length === 0 ? (
@@ -100,7 +101,7 @@ export default function DataTable({
           </tbody>
         </table>
       </div>
-      <Pager page={page} pages={pages} total={total} pageSize={pageSize} onPage={setPage} />
+      <Pager page={page} pages={pages} total={total} pageSize={pageSize} onPage={setPage} onPageSize={onPageSize} />
     </div>
   );
 }

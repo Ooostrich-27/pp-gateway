@@ -26,7 +26,7 @@ export async function api(path, options = {}) {
     }
   }
   if (!response.ok) {
-    const fallback = response.status === 404 ? '门禁还没有这个接口' : '请求没有完成';
+    const fallback = response.status === 404 ? '这个功能暂时用不了' : '刚才没有成功，请再试一次';
     throw new ApiError(data.error || fallback, response.status);
   }
   return data;

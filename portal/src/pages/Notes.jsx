@@ -1,11 +1,29 @@
 import { useEffect, useState } from 'react';
-import Avatar from '../components/Avatar.jsx';
+import { ActionDialog } from '../components/Dialog.jsx';
 import PageHead from '../components/PageHead.jsx';
-import Pill from '../components/Pill.jsx';
 import Select from '../components/Select.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { api } from '../lib/api.js';
-import { NOTE_CATEGORIES, NOTE_CATEGORY_LABELS, NOTE_CATEGORY_TONES, formatWhen } from '../lib/format.js';
+import { NOTE_CATEGORIES, NOTE_CATEGORY_LABELS, formatWhen } from '../lib/format.js';
+import { trialState } from '../lib/trial.js';
+
+const LIMIT = 2000;
+
+/* /api/notes 只返回自己写的，所以每条都能删。 */
+function Note({ note, appName, onRemove }) {
+  const target = appName ? ` 写给${appName}` : '';
+  return (
+    <li className="py-5">
+      <div className="flex min-h-7.5 items-center justify-between gap-4">
+        <p className="text-note text-faint">{formatWhen(note.created_at)}{target}，{NOTE_CATEGORY_LABELS[note.category] || '使用感受'}</p>
+        <button type="button" className="btn btn--sm -mr-2.5 text-faint" onClick={onRemove}>
+          删除
+        </button>
+      </div>
+      <p className="mt-1 text-[15px] leading-relaxed wrap-anywhere whitespace-pre-wrap">{note.content}</p>
+    </li>
+  );
+}
 
 export default function Notes() {
   const { user } = useAuth();
@@ -39,9 +57,7 @@ export default function Notes() {
       .then((catalog) => {
         if (live) setApps(Array.isArray(catalog.apps) ? catalog.apps : []);
       })
-      .catch(() => {
-        if (live) setApps([]);
-      });
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -49,7 +65,7 @@ export default function Notes() {
 
   function appName(id) {
     if (id == null) return '';
-    return apps.find((app) => String(app.id) === String(id))?.name || '已不在册';
+    return apps.find((app) => app.id === id)?.name || '';
   }
 
   async function onSubmit(event) {
@@ -59,25 +75,9 @@ export default function Notes() {
     setPending(true);
     setError('');
     try {
-      const data = await api('/api/notes', {
-        method: 'POST',
-        body: JSON.stringify({
-          content,
-          app_id: appId ? Number(appId) : null,
-          category,
-        }),
-      });
-      const note = data.note || {};
-      setNotes((current) => [
-        {
-          ...note,
-          username: note.username || user?.username,
-          user_id: note.user_id ?? user?.id,
-          app_id: note.app_id ?? (appId ? Number(appId) : null),
-          category: note.category || category,
-        },
-        ...current,
-      ]);
+      const body = { content, app_id: appId ? Number(appId) : null, category };
+      const data = await api('/api/notes', { method: 'POST', body: JSON.stringify(body) });
+      setNotes((current) => [data.note, ...current]);
       setDraft('');
     } catch (err) {
       setError(err.message);
@@ -86,124 +86,88 @@ export default function Notes() {
     }
   }
 
-  async function remove(id) {
-    setError('');
-    try {
-      await api(`/api/notes/${id}`, { method: 'DELETE' });
-      setNotes((current) => current.filter((note) => note.id !== id));
-      setRemoving(null);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  function mine(note) {
-    if (note.user_id != null) return note.user_id === user?.id;
-    return !note.username || note.username === user?.username;
-  }
-
+  const open = apps.filter((app) => trialState(app, user?.role === 'admin') === 'open');
   return (
     <main className="stage">
-      <PageHead title="留言">可以挂到某个原型上，给开发者看试用反馈。</PageHead>
-
-      <div className="wall">
-        <form className="wall__write" onSubmit={onSubmit}>
-          <Avatar name={user?.username} size={28} />
-          <div>
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              maxLength={2000}
-              rows={3}
-              aria-label="留言"
-              placeholder="写一句就够。"
+      <PageHead title="我的留言">用完原型有什么想法，都可以写在这里。你写的内容只有你和管理员能看到。</PageHead>
+      <form
+        className="rounded-2xl border border-line bg-card p-2 transition-shadow focus-within:border-accent focus-within:shadow-(--ring)"
+        onSubmit={onSubmit}
+      >
+        <textarea
+          className="block w-full resize-none px-3 pt-2.5 text-base leading-relaxed outline-none"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          maxLength={LIMIT}
+          rows={3}
+          aria-label="留言内容"
+          placeholder="用着顺手吗？有没有哪里不习惯？"
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="w-36">
+            <Select
+              aria-label="留言类型"
+              value={category}
+              onChange={setCategory}
+              options={NOTE_CATEGORIES.map((value) => ({ value, label: NOTE_CATEGORY_LABELS[value] }))}
             />
-            <div className="wall__send">
-              <div className="wall__proto">
-                <span className="quiet">原型</span>
-                <Select
-                  aria-label="原型"
-                  value={appId}
-                  onChange={setAppId}
-                  options={[
-                    { value: '', label: '不指定' },
-                    ...apps.map((app) => ({ value: String(app.id), label: app.name })),
-                  ]}
-                />
-                <span className="quiet">类型</span>
-                <Select
-                  aria-label="类型"
-                  value={category}
-                  onChange={setCategory}
-                  options={NOTE_CATEGORIES.map((value) => ({ value, label: NOTE_CATEGORY_LABELS[value] }))}
-                />
-              </div>
-              <div className="wall__commit">
-                <span className="quiet">已写 {draft.length} / 2000</span>
-                <button className="act act--strong" type="submit" disabled={pending || !draft.trim()}>
-                  {pending ? '发送中' : '发送'}
-                </button>
-              </div>
-            </div>
           </div>
-        </form>
+          <div className="w-44">
+            <Select
+              aria-label="原型"
+              value={appId}
+              onChange={setAppId}
+              options={[{ value: '', label: '不针对具体原型' }, ...open.map((app) => ({ value: String(app.id), label: app.name }))]}
+            />
+          </div>
+          <span className="ml-auto text-note text-faint tabular-nums">
+            {draft.length > LIMIT - 200 ? `还能写 ${LIMIT - draft.length} 字` : ''}
+          </span>
+          <button className="btn btn--primary min-h-9 rounded-[10px] text-sm" type="submit" disabled={pending || !draft.trim()}>
+            {pending ? '正在发送' : '发送'}
+          </button>
+        </div>
+      </form>
 
-        {error ? (
-          <p className="banner banner--bad" role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        {status === 'loading' && <p className="empty-copy">正在读取…</p>}
-        {status === 'error' && (
-          <p className="empty-copy">
-            没法读取留言。{' '}
+      {error ? (
+        <p className="banner banner--bad mt-4" role="alert">
+          {error}{' '}
+          {status === 'error' ? (
             <button type="button" className="act" onClick={load}>
-              重试
+              重新加载
             </button>
-          </p>
-        )}
-        {status === 'ready' && notes.length === 0 && <p className="empty-copy">还没有留言。</p>}
+          ) : null}
+        </p>
+      ) : null}
+      {status === 'loading' ? <p className="empty-copy mt-4">正在加载，请稍等。</p> : null}
+      {status === 'ready' && notes.length === 0 ? <p className="empty-copy mt-4">你还没有写过留言。</p> : null}
 
-        {notes.length > 0 ? (
-          <div className="wall__list">
-            {notes.map((note) => (
-              <article key={note.id} className="wall__post">
-                <Avatar name={note.username || user?.username} size={28} />
-                <div>
-                  <header>
-                    <strong>{note.username || user?.username}</strong>
-                    <Pill tone={NOTE_CATEGORY_TONES[note.category] || 'muted'}>
-                      {NOTE_CATEGORY_LABELS[note.category] || '体验反馈'}
-                    </Pill>
-                    <time dateTime={note.created_at ? new Date(note.created_at * 1000).toISOString() : undefined}>
-                      {formatWhen(note.created_at)}
-                    </time>
-                    {mine(note) ? (
-                      removing === note.id ? (
-                        <>
-                          <button type="button" className="act" onClick={() => setRemoving(null)}>
-                            取消
-                          </button>
-                          <button type="button" className="act act--danger" onClick={() => remove(note.id)}>
-                            确认删除
-                          </button>
-                        </>
-                      ) : (
-                        <button type="button" className="act" onClick={() => setRemoving(note.id)}>
-                          删除
-                        </button>
-                      )
-                    ) : null}
-                  </header>
-                  <p>{note.content}</p>
-                  {note.app_id ? <p className="quiet">{appName(note.app_id)}</p> : null}
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      <ul className="mt-6 divide-y divide-line">
+        {notes.map((note) => (
+          <Note
+            key={note.id}
+            note={note}
+            appName={appName(note.app_id)}
+            onRemove={() => setRemoving(note)}
+          />
+        ))}
+      </ul>
+
+      {removing ? (
+        <ActionDialog
+          danger
+          title="删除这条留言？"
+          action="删除"
+          busy="正在删除"
+          onClose={() => setRemoving(null)}
+          run={async () => {
+            await api(`/api/notes/${removing.id}`, { method: 'DELETE' });
+            setNotes((current) => current.filter((note) => note.id !== removing.id));
+          }}
+        >
+          <p>删除之后，管理员也看不到这条留言了，而且没有办法恢复。</p>
+        </ActionDialog>
+      ) : null}
     </main>
   );
 }
