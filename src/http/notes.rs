@@ -31,20 +31,20 @@ pub async fn create(
     let user = crate::auth::current_user(&state, &headers).await?;
     let content = body.content.trim();
     if content.is_empty() {
-        return Err(ApiError::BadRequest("内容不能为空".to_string()));
+        return Err(ApiError::BadRequest("请先写点内容".to_string()));
     }
     if content.chars().count() > 2000 {
-        return Err(ApiError::BadRequest("内容最多 2000 字".to_string()));
+        return Err(ApiError::BadRequest("留言最多写 2000 个字".to_string()));
     }
     let category = check_note_category(&body.category).map_err(ApiError::BadRequest)?;
     if let Some(app_id) = body.app_id {
         require_positive(app_id)?;
         if !state.db.app_exists(app_id).await? {
-            return Err(ApiError::NotFound("试用应用不存在".to_string()));
+            return Err(ApiError::NotFound("找不到这个原型".to_string()));
         }
         let grants = state.db.grants_for_user(user.id).await?;
         if user.role != "admin" && !grants.contains(&app_id) {
-            return Err(ApiError::Forbidden("没有该试用权限".to_string()));
+            return Err(ApiError::Forbidden("你还没有开通这个原型".to_string()));
         }
     }
     let note = state

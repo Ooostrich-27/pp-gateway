@@ -8,10 +8,13 @@ use serde_json::json;
 
 use crate::{
     auth::{
-        hash_password_off_thread, hash_token, random_token, session_cookie,
+        hash_password_off_thread, hash_token, random_token, read_cookie, session_cookie,
         verify_password_off_thread,
     },
-    domain::{check_password, check_profile, check_username, ProfileBody, RegisterBody, UserView},
+    domain::{
+        check_password, check_profile, check_username, ChangePasswordBody, ProfileBody,
+        RegisterBody, UserView,
+    },
     error::ApiError,
     state::AppState,
 };
@@ -63,6 +66,54 @@ pub async fn update_profile(
     Ok(Json(json!({ "user": updated })))
 }
 
+/// 自己改密码。要先核对当前密码。改完只留下正在用的这个会话。
+pub async fn change_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePasswordBody>,
+) -> Result<StatusCode, ApiError> {
+    super::require_origin(&state, &headers)?;
+    let user = crate::auth::current_user(&state, &headers).await?;
+    check_password(&body.new_password).map_err(ApiError::BadRequest)?;
+    let limit_key = format!("password:id:{}", user.id);
+    if !state.login_limiter.allow(&limit_key) {
+        return Err(ApiError::TooMany("尝试次数太多了，请稍后再试".to_string()));
+    }
+    let Some(row) = state.db.user_by_username(&user.username).await? else {
+        return Err(ApiError::NotFound("用户不存在".to_string()));
+    };
+    if !verify_password_off_thread(
+        &state.password_slots,
+        &body.current_password,
+        &row.password_hash,
+    )
+    .await
+    {
+        return Err(ApiError::BadRequest("当前密码不正确".to_string()));
+    }
+    let hash = hash_password_off_thread(&state.password_slots, &body.new_password).await?;
+    let keep = read_cookie(&headers, &state.config.cookie_name).map(|token| hash_token(&token));
+    let removed = state
+        .db
+        .set_password(user.id, &hash, keep.as_deref())
+        .await?;
+    state.session_hashes.remove_many(&removed);
+    state.authz_cache.invalidate_user(user.id);
+    state.login_limiter.release(&limit_key);
+    state
+        .db
+        .log_event(
+            Some(user.id),
+            Some(user.id),
+            None,
+            "change_password",
+            None,
+            client_ip(&headers).as_deref(),
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn register(
     state: &AppState,
     headers: &HeaderMap,
@@ -92,7 +143,7 @@ async fn register(
     let ip = client_ip(headers).unwrap_or_else(|| "unknown".to_string());
     let ip_key = format!("register:ip:{ip}");
     if !state.register_limiter.allow(&ip_key) {
-        return Err(ApiError::TooMany("请求太频繁".to_string()));
+        return Err(ApiError::TooMany("操作太快了，请稍后再试".to_string()));
     }
     if state
         .config

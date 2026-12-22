@@ -8,8 +8,7 @@ use std::{
 };
 
 const MAX_AUTHZ_ENTRIES: usize = 4096;
-const MAX_ALLOW_TRACKER_ENTRIES: usize = 4096;
-const ALLOW_EVENT_DEDUP_SECS: u64 = 23 * 3600;
+const MAX_DEDUP_ENTRIES: usize = 4096;
 
 #[derive(Debug, Clone)]
 pub struct CachedAuthz {
@@ -164,27 +163,21 @@ impl AuthzCache {
     }
 }
 
-/// 进程内去重 `authz_allow` 事件，避免每次放行都执行 `events` 子查询。
-pub struct AllowEventTracker {
+/// 进程内给事件去重：同一个人在同一个原型上，一段时间内只记第一条。
+pub struct EventDedup {
     window: Duration,
     seen: Mutex<HashMap<(i64, i64), Instant>>,
 }
 
-impl Default for AllowEventTracker {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AllowEventTracker {
-    pub fn new() -> Self {
+impl EventDedup {
+    pub fn new(window: Duration) -> Self {
         Self {
-            window: Duration::from_secs(ALLOW_EVENT_DEDUP_SECS),
+            window,
             seen: Mutex::new(HashMap::new()),
         }
     }
 
-    pub fn should_record_daily_allow(&self, user_id: i64, app_id: i64) -> bool {
+    pub fn first_in_window(&self, user_id: i64, app_id: i64) -> bool {
         let Ok(mut guard) = self.seen.lock() else {
             return true;
         };
@@ -194,9 +187,9 @@ impl AllowEventTracker {
                 return false;
             }
         }
-        if guard.len() >= MAX_ALLOW_TRACKER_ENTRIES {
+        if guard.len() >= MAX_DEDUP_ENTRIES {
             guard.retain(|_, last| now.duration_since(*last) < self.window);
-            if guard.len() >= MAX_ALLOW_TRACKER_ENTRIES {
+            if guard.len() >= MAX_DEDUP_ENTRIES {
                 guard.clear();
             }
         }
@@ -207,7 +200,7 @@ impl AllowEventTracker {
 
 #[cfg(test)]
 mod tests {
-    use super::{AllowEventTracker, AuthzCache, AuthzCacheInsert};
+    use super::{AuthzCache, AuthzCacheInsert, EventDedup};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -291,10 +284,10 @@ mod tests {
     }
 
     #[test]
-    fn allow_tracker_deduplicates_within_window() {
-        let tracker = AllowEventTracker::new();
-        assert!(tracker.should_record_daily_allow(1, 2));
-        assert!(!tracker.should_record_daily_allow(1, 2));
-        assert!(tracker.should_record_daily_allow(1, 3));
+    fn event_dedup_keeps_the_first_in_window() {
+        let dedup = EventDedup::new(Duration::from_secs(60));
+        assert!(dedup.first_in_window(1, 2));
+        assert!(!dedup.first_in_window(1, 2));
+        assert!(dedup.first_in_window(1, 3));
     }
 }

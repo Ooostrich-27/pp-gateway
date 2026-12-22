@@ -32,6 +32,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/login", post(login::json))
         .route("/api/auth/register", post(account::register_json))
         .route("/api/auth/profile", patch(account::update_profile))
+        .route("/api/auth/password", post(account::change_password))
         .route("/api/me", get(login::me))
         .route("/api/notes", get(notes::list).post(notes::create))
         .route("/api/notes/{id}", delete(notes::delete))
@@ -42,6 +43,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/admin/users/{id}/status", patch(admin::update_status))
         .route("/api/admin/users/{id}/role", patch(admin::update_role))
+        .route(
+            "/api/admin/users/{id}/password",
+            post(admin::reset_password),
+        )
         .route("/api/admin/users/{id}/grants", patch(admin::replace_grants))
         .route("/api/admin/users/{id}", delete(admin::delete_user))
         .route(

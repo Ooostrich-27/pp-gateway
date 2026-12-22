@@ -17,5 +17,7 @@ proxy_hide_header X-Powered-By;
 
 location / {
     proxy_pass http://127.0.0.1:8080;
-    proxy_read_timeout 60s;
+    # 和产品 Nginx 一致：上传到 16m，长连接和流式输出不在 60 秒时断开。
+    client_max_body_size 16m;
+    proxy_read_timeout 3600s;
 }

@@ -59,5 +59,5 @@ impl IntoResponse for ApiError {
 
 pub fn internal<E: std::fmt::Display>(error: E) -> ApiError {
     tracing::error!(%error, "internal error");
-    ApiError::Internal("服务暂时不可用".to_string())
+    ApiError::Internal("服务出了点问题，请稍后再试".to_string())
 }

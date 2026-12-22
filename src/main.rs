@@ -1,4 +1,4 @@
-use pp_gateway::{app_state, load_config, open_db};
+use pp_gateway::{app_state, load_config, open_db, spawn_maintenance};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
@@ -120,13 +120,15 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let state = app_state(config, db)
         .await
         .map_err(|error| error.message().to_string())?;
-    let app = pp_gateway::http::router(state).layer(TraceLayer::new_for_http());
+    let app = pp_gateway::http::router(state.clone()).layer(TraceLayer::new_for_http());
 
     let listener = TcpListener::bind((bind_host.as_str(), port)).await?;
+    spawn_maintenance(&state);
     tracing::info!(%bind_host, port, "pp-gateway listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
+    state.flush_usage().await;
     Ok(())
 }
 

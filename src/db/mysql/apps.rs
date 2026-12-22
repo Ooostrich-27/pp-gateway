@@ -43,7 +43,7 @@ impl Db {
         sqlx::query_as::<_, AppView>(
             "SELECT CAST(id AS SIGNED) AS id, slug, name, path_prefix, \
                     upstream_host, CAST(upstream_port AS SIGNED) AS upstream_port \
-             FROM apps ORDER BY id ASC",
+             FROM apps WHERE archived_at IS NULL ORDER BY id ASC",
         )
         .fetch_all(&self.pool)
         .await
@@ -101,47 +101,39 @@ impl Db {
         Ok(PendingApp { tx, id })
     }
 
-    /// 删除试用路径和它的授权，并解开旧事件上的外键。宿主 Nginx 的 location 不动。
+    /// 归档试用路径，删掉它的授权。试用记录、留言和事件仍指向这一行，历史看得到。
+    /// slug 和路径换成 `archived <id>`：登记时不接受空格，不会撞名，原来的名字也空了出来。
     pub async fn delete_app(&self, actor_id: i64, id: i64, ip: Option<&str>) -> AppResult<String> {
         let mut tx = self.pool.begin().await.map_err(internal)?;
-        let slug: Option<String> = sqlx::query_scalar("SELECT slug FROM apps WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(internal)?;
+        let slug: Option<String> = sqlx::query_scalar(
+            "SELECT slug FROM apps WHERE id = ? AND archived_at IS NULL FOR UPDATE",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(internal)?;
         let Some(slug) = slug else {
-            return Err(fail_open(tx, ApiError::NotFound("试用应用不存在".to_string())).await);
+            return Err(fail_open(tx, ApiError::NotFound("找不到这个原型".to_string())).await);
         };
         sqlx::query("DELETE FROM user_app_grants WHERE app_id = ?")
             .bind(id)
             .execute(&mut *tx)
             .await
             .map_err(internal)?;
-        sqlx::query("DELETE FROM app_usage WHERE app_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
-        sqlx::query("UPDATE notes SET app_id = NULL WHERE app_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
-        sqlx::query("UPDATE events SET app_id = NULL WHERE app_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
-        sqlx::query("DELETE FROM apps WHERE id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(internal)?;
+        sqlx::query(
+            "UPDATE apps SET archived_at = UTC_TIMESTAMP(), \
+                    slug = CONCAT('archived ', id), path_prefix = CONCAT('archived ', id) \
+             WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
         Db::write_event(
             &mut *tx,
             Some(actor_id),
             None,
-            None,
+            Some(id),
             "delete_app",
             Some(&slug),
             ip,
@@ -152,12 +144,13 @@ impl Db {
     }
 
     pub async fn app_exists(&self, id: i64) -> AppResult<bool> {
-        let found: Option<i64> =
-            sqlx::query_scalar("SELECT CAST(id AS SIGNED) FROM apps WHERE id = ?")
-                .bind(id)
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(internal)?;
+        let found: Option<i64> = sqlx::query_scalar(
+            "SELECT CAST(id AS SIGNED) FROM apps WHERE id = ? AND archived_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(internal)?;
         Ok(found.is_some())
     }
 
@@ -177,7 +170,7 @@ impl Db {
         .bind(expires_at)
         .execute(&self.pool)
         .await
-        .map_err(|error| map_sql(error, "授权已存在", "用户或试用应用不存在"))?;
+        .map_err(|error| map_sql(error, "授权已存在", "找不到这个用户或原型"))?;
         Ok(())
     }
 
@@ -205,7 +198,8 @@ impl Db {
         if !app_ids.is_empty() {
             let placeholders = vec!["?"; app_ids.len()].join(",");
             let check_sql = format!(
-                "SELECT CAST(COUNT(DISTINCT id) AS SIGNED) FROM apps WHERE id IN ({placeholders})"
+                "SELECT CAST(COUNT(DISTINCT id) AS SIGNED) FROM apps \
+                 WHERE archived_at IS NULL AND id IN ({placeholders})"
             );
             let mut check_query = sqlx::query_scalar::<_, i64>(&check_sql);
             for app_id in app_ids {
@@ -214,7 +208,7 @@ impl Db {
             let found = check_query.fetch_one(&mut *tx).await.map_err(internal)?;
             if usize::try_from(found).unwrap_or(0) != app_ids.len() {
                 return Err(crate::error::ApiError::NotFound(
-                    "试用应用不存在".to_string(),
+                    "找不到这个原型".to_string(),
                 ));
             }
         }

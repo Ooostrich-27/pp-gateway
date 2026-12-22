@@ -81,34 +81,29 @@ impl Db {
         Ok(())
     }
 
-    /// 删掉超过 7 天的失败登录、无权访问和注册失败。最近的管理操作留下。
-    pub async fn prune_login_failures(&self) -> AppResult<()> {
-        self.delete_older(
-            Some("action IN ('login_failure', 'authz_deny', 'register_failure')"),
-            10,
-        )
-        .await?;
-        Ok(())
+    /// 后台每小时跑一次。删掉超过 7 天的失败登录、无权访问和注册失败。
+    pub async fn prune_failures(&self) -> AppResult<u64> {
+        self.delete_older("'login_failure', 'authz_deny', 'register_failure'")
+            .await
     }
 
-    /// 分批删掉所有超过 7 天的事件，并返回删掉的行数。
+    /// 管理员手动清理。登录、注册和管理操作留着：看板要用，出了事也要查得到。
     pub async fn prune_old_events(&self) -> AppResult<u64> {
-        self.delete_older(None, 50).await
+        self.delete_older(
+            "'login_failure', 'authz_deny', 'register_failure', \
+             'authz_allow', 'logout', 'route_reload_ok'",
+        )
+        .await
     }
 
-    async fn delete_older(&self, action_sql: Option<&str>, batches: u32) -> AppResult<u64> {
-        let sql = match action_sql {
-            Some(filter) => format!(
-                "DELETE FROM events WHERE {filter} \
-                 AND created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY) LIMIT 100"
-            ),
-            None => "DELETE FROM events \
-                     WHERE created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY) \
-                     LIMIT 100"
-                .to_string(),
-        };
+    /// 分批删，一次最多 5000 行，并返回删掉的行数。
+    async fn delete_older(&self, actions: &str) -> AppResult<u64> {
+        let sql = format!(
+            "DELETE FROM events WHERE action IN ({actions}) \
+             AND created_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY) LIMIT 100"
+        );
         let mut total = 0u64;
-        for _ in 0..batches {
+        for _ in 0..50 {
             let deleted = sqlx::query(&sql)
                 .execute(&self.pool)
                 .await

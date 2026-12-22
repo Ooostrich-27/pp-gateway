@@ -61,8 +61,11 @@ pub async fn publish_with_timeout(
     share_dir(&staging);
     write_atomic(&staging.join("upstreams.conf"), &upstreams).await?;
     write_atomic(&staging.join("locations.conf"), &locations).await?;
+    // 同一份配置可以发布多次。带上序号，才不会把上一次的失败当成这一次的结果。
+    let attempt = attempt_id();
     let ready = serde_json::json!({
         "generation": hash,
+        "attempt": attempt,
         "app_count": apps.len(),
         "written_at": now,
     });
@@ -72,7 +75,7 @@ pub async fn publish_with_timeout(
     )
     .await?;
 
-    match wait_status(root, &hash, timeout).await {
+    match wait_status(root, &hash, &attempt, timeout).await {
         Ok(()) => Ok(GatewayStatus {
             conf_hash: hash,
             app_count: apps.len(),
@@ -90,16 +93,22 @@ pub async fn publish_with_timeout(
     }
 }
 
-async fn wait_status(root: &Path, generation: &str, timeout: Duration) -> Result<(), String> {
+async fn wait_status(
+    root: &Path,
+    generation: &str,
+    attempt: &str,
+    timeout: Duration,
+) -> Result<(), String> {
     let path = root.join("status.json");
     let deadline = Instant::now() + timeout;
-    let mut attempt: u32 = 0;
+    let mut polls: u32 = 0;
     loop {
         if let Ok(bytes) = tokio::fs::read(&path).await {
             if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
                 let got = value.get("generation").and_then(|item| item.as_str());
                 let ok = value.get("ok").and_then(|item| item.as_bool());
-                if got == Some(generation) {
+                let got_attempt = value.get("attempt").and_then(|item| item.as_str());
+                if got == Some(generation) && got_attempt == Some(attempt) {
                     return if ok == Some(true) {
                         Ok(())
                     } else {
@@ -116,13 +125,13 @@ async fn wait_status(root: &Path, generation: &str, timeout: Duration) -> Result
         if now >= deadline {
             break;
         }
-        let step = match attempt {
+        let step = match polls {
             0..=7 => Duration::from_millis(25),
             8..=15 => Duration::from_millis(50),
             16..=25 => Duration::from_millis(100),
             _ => Duration::from_millis(200),
         };
-        attempt = attempt.saturating_add(1);
+        polls = polls.saturating_add(1);
         sleep(step.min(deadline - now)).await;
     }
     Err("等 Nginx 重载超时。本机开发可以不设 Nginx 配置目录。".to_string())
@@ -163,6 +172,13 @@ fn share_file(path: &Path) -> AppResult<()> {
         let _ = path;
     }
     Ok(())
+}
+
+fn attempt_id() -> String {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos().to_string())
+        .unwrap_or_else(|_| "0".to_string())
 }
 
 fn now_secs() -> i64 {

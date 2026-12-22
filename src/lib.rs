@@ -7,20 +7,33 @@ pub mod http;
 pub mod nginxgen;
 pub mod state;
 pub mod sync;
+pub mod usage;
 
-use std::sync::{Arc, RwLock};
+use std::{
+    sync::{Arc, RwLock},
+    time::Duration,
+};
 
-use tokio::sync::Semaphore;
+use tokio::{
+    sync::Semaphore,
+    time::{interval, MissedTickBehavior},
+};
 
 use crate::{
-    auth::{
-        hash_password, AllowEventTracker, AuthzCache, LoginLockout, RateLimiter, SessionHashes,
-    },
+    auth::{hash_password, AuthzCache, EventDedup, LoginLockout, RateLimiter, SessionHashes},
     config::Config,
     db::Db,
     error::ApiError,
     state::AppState,
+    usage::UsageBuffer,
 };
+
+const USAGE_FLUSH_EVERY: Duration = Duration::from_secs(5);
+const PRUNE_EVERY: Duration = Duration::from_secs(3600);
+// 库里按 24 小时去重，进程内略短一点，跨天的第一次不会被挡掉。
+const ALLOW_EVENT_WINDOW: Duration = Duration::from_secs(23 * 3600);
+// 和「一次访问」的间隔一致：同一次访问里反复被拒只记一条。
+const DENY_EVENT_WINDOW: Duration = Duration::from_secs(30 * 60);
 
 pub fn load_config() -> Result<Config, String> {
     Config::from_env()
@@ -81,9 +94,36 @@ pub async fn app_state(config: Config, db: Db) -> Result<AppState, ApiError> {
         apps_lock: Arc::new(tokio::sync::Mutex::new(())),
         session_hashes: Arc::new(SessionHashes::from_list(session_hashes)),
         authz_cache,
-        allow_tracker: Arc::new(AllowEventTracker::new()),
+        allow_dedup: Arc::new(EventDedup::new(ALLOW_EVENT_WINDOW)),
+        deny_dedup: Arc::new(EventDedup::new(DENY_EVENT_WINDOW)),
+        usage: Arc::new(UsageBuffer::new()),
+        usage_flush: Arc::new(tokio::sync::Mutex::new(())),
         password_slots: Arc::new(Semaphore::new(2)),
         dummy_hash,
         gateway: Arc::new(RwLock::new(gateway)),
     })
+}
+
+/// 两个后台任务：定时写入试用记录，每小时清一次过期的失败事件。
+pub fn spawn_maintenance(state: &AppState) {
+    let usage = state.clone();
+    tokio::spawn(async move {
+        let mut tick = interval(USAGE_FLUSH_EVERY);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            usage.flush_usage().await;
+        }
+    });
+    let events = state.clone();
+    tokio::spawn(async move {
+        let mut tick = interval(PRUNE_EVERY);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if let Err(error) = events.db.prune_failures().await {
+                tracing::warn!(%error, "prune failure events");
+            }
+        }
+    });
 }
