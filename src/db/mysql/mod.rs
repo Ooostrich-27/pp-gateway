@@ -4,6 +4,9 @@
 /// 到点（含）就不算打开。NULL 表示不过期。比较用 `UTC_TIMESTAMP()`，和写入的 UTC DATETIME 同一套钟。
 pub(crate) const GRANT_STILL_OPEN: &str = "(expires_at IS NULL OR expires_at > UTC_TIMESTAMP())";
 
+/// 看板按北京时间分天。库里和会话时区都是 UTC，换算只发生在分组时。
+pub(crate) const LOCAL_OFFSET: &str = "INTERVAL 8 HOUR";
+
 pub(crate) fn grant_still_open(alias: &str) -> String {
     GRANT_STILL_OPEN.replace("expires_at", &format!("{alias}.expires_at"))
 }
@@ -39,11 +42,11 @@ role, active, CAST(UNIX_TIMESTAMP(created_at) AS SIGNED) AS created_at";
 const SCHEMA_PROBE: &str = "\
 SELECT (SELECT 1 FROM users LIMIT 1), \
        (SELECT 1 FROM sessions LIMIT 1), \
-       (SELECT 1 FROM apps LIMIT 1), \
+       (SELECT archived_at FROM apps LIMIT 1), \
        (SELECT 1 FROM user_app_grants LIMIT 1), \
        (SELECT 1 FROM events LIMIT 1), \
        (SELECT 1 FROM notes LIMIT 1), \
-       (SELECT 1 FROM app_usage LIMIT 1)";
+       (SELECT visits FROM app_usage LIMIT 1)";
 
 #[derive(Clone)]
 pub struct Db {
@@ -93,6 +96,10 @@ async fn probe(pool: &MySqlPool) -> AppResult<()> {
             "数据库里还没有 pp-gateway 的表。进程不会建表。请让 DBA 在空库执行 deploy/sql/mysql/001_schema.sql，再按 002_app_grants.sql 授予 SELECT、INSERT、UPDATE、DELETE。"
                 .to_string(),
         )),
+        Err(error) if missing_column(&error) => Err(ApiError::Internal(
+            "数据表缺少需要的列，和 deploy/sql/mysql/001_schema.sql 对不上。进程不会改表。请让 DBA 用这份脚本重新建库。"
+                .to_string(),
+        )),
         Err(error) if access_denied(&error) => Err(ApiError::Internal(
             "运行账号读不到 pp-gateway 的表。请让 DBA 确认已经执行 deploy/sql/mysql/001_schema.sql，并按 002_app_grants.sql 授予 SELECT、INSERT、UPDATE、DELETE。进程没有建表语句。"
                 .to_string(),
@@ -103,6 +110,10 @@ async fn probe(pool: &MySqlPool) -> AppResult<()> {
 
 fn missing_table(error: &sqlx::Error) -> bool {
     mysql_code_is(error, "1146")
+}
+
+fn missing_column(error: &sqlx::Error) -> bool {
+    mysql_code_is(error, "1054")
 }
 
 fn access_denied(error: &sqlx::Error) -> bool {

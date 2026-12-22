@@ -58,9 +58,9 @@ function emailOk(value) {
 function registerIssue(draft) {
   const username = draft.username.trim();
   if (!username) return ['username', '请填写用户名'];
-  if (chars(username) < 2 || chars(username) > 40) return ['username', '用户名需要 2–40 个字符'];
+  if (chars(username) < 2 || chars(username) > 40) return ['username', '用户名需要 2 到 40 个字符'];
   if ([...username].some(badUsernameChar)) {
-    return ['username', '用户名不能包含空白、控制字符或不可见格式字符'];
+    return ['username', '用户名里不能有空格或看不见的字符'];
   }
   if (!draft.password) return ['password', '请填写密码'];
   if (chars(draft.password) < 8) return ['password', '密码至少要 8 位'];
@@ -71,8 +71,8 @@ function registerIssue(draft) {
   const title = draft.title.trim();
   if (!title) return ['title', '请填写职位'];
   if (chars(title) > 80) return ['title', '职位最多 80 个字符'];
-  if (!emailOk(draft.email)) return ['email', '邮箱格式不正确'];
-  if (!/^1\d{10}$/.test(draft.phone.trim())) return ['phone', '手机号需要是 11 位、以 1 开头的数字'];
+  if (!emailOk(draft.email)) return ['email', '邮箱地址不正确，请检查一下'];
+  if (!/^1\d{10}$/.test(draft.phone.trim())) return ['phone', '请填写 11 位的手机号码'];
   const optional = [
     ['department', '部门', 80],
     ['industry', '行业', 80],
@@ -138,7 +138,6 @@ export default function Login() {
       '/workspace',
       '/workspace/settings',
       '/workspace/notes',
-      '/workspace/overview',
       '/workspace/board',
     ];
     if (inside.includes(page)) navigate(page, { replace: true });
@@ -280,7 +279,7 @@ export default function Login() {
         <p className="login__brand">
           <strong>pp-gateway</strong>
           <span className="login__brand-sep" aria-hidden="true">|</span>
-          <span>轻型原型管理网关</span>
+          <span>在线试用我们的原型</span>
         </p>
         <button ref={aboutButton} type="button" onClick={() => setAbout(true)}>
           关于
@@ -292,7 +291,7 @@ export default function Login() {
             <img src="/pp-bird.png" alt="" />
           </div>
           <h1>登录</h1>
-          <p className="login__lede">用你的账号进工作台。</p>
+          <p className="login__lede">登录之后就可以试用原型。</p>
           <form ref={loginForm} onSubmit={onLogin} noValidate aria-busy={loginPending}>
             <Field
               label="用户名"
@@ -332,7 +331,7 @@ export default function Login() {
             </button>
           </form>
           <p className="login__switch">
-            没有账号？
+            还没有账号？
             <button
               ref={registerButton}
               type="button"
@@ -348,7 +347,7 @@ export default function Login() {
             </button>
           </p>
           {import.meta.env.MODE === 'preview' ? (
-            <p className="hint">预览账号 ada、guest，密码任意。guest 没有授权。</p>
+            <p className="hint">这是预览环境。你可以用 ada 或 guest 登录，密码随便填。guest 还没有开通任何原型。</p>
           ) : null}
         </div>
       </div>
@@ -398,8 +397,8 @@ export default function Login() {
               </button>
             </header>
             <div className="reg__note">
-              <p>试用网关管的是谁能进哪一个原型。</p>
-              <p>账号可以自己注册，也可以由管理员开通。</p>
+              <p>这里可以试用我们正在开发的原型，直接在浏览器里打开，不需要安装。</p>
+              <p>你可以自己注册账号，也可以请管理员帮你开通。</p>
             </div>
           </div>
         </div>
@@ -468,7 +467,7 @@ export default function Login() {
                 </Field>
               </div>
               <div className="reg__opt">选填</div>
-              <Field label="邀请码" hint="没有可空" invalid={bad === 'register_code'} error={bad === 'register_code' ? formError : ''}>
+              <Field label="邀请码" hint="没有就不用填" invalid={bad === 'register_code'} error={bad === 'register_code' ? formError : ''}>
                 <input name="register_code" value={draft.register_code} onChange={setField('register_code')} autoComplete="off" spellCheck={false} />
               </Field>
               <div className="login__pair">
@@ -490,21 +489,21 @@ export default function Login() {
                   />
                 </div>
                 <div className="field">
-                  <span className="field__name">了解渠道</span>
+                  <span className="field__name">从哪里知道我们的</span>
                   <Select
-                    aria-label="了解渠道"
+                    aria-label="从哪里知道我们的"
                     value={draft.referral_source}
                     onChange={(value) => setDraft((current) => ({ ...current, referral_source: value }))}
                     options={REFERRAL_SOURCE_OPTIONS}
                   />
                 </div>
               </div>
-              <Field label="试用场景" invalid={bad === 'use_case'} error={bad === 'use_case' ? formError : ''}>
+              <Field label="打算用来做什么" invalid={bad === 'use_case'} error={bad === 'use_case' ? formError : ''}>
                 <input
                   name="use_case"
                   value={draft.use_case}
                   onChange={setField('use_case')}
-                  placeholder="例如：内部提效 / 客户演示 / 技术选型"
+                  placeholder="比如团队内部使用，或者给客户做演示"
                   maxLength={120}
                 />
               </Field>
@@ -516,7 +515,7 @@ export default function Login() {
               </button>
             </form>
             <p className="login__switch reg__foot">
-              已有账号？
+              已经有账号了？
               <button type="button" onClick={() => closeDialog(loginForm.current?.elements.namedItem('username'))}>
                 登录
               </button>

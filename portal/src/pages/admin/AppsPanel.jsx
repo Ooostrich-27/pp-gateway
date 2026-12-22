@@ -1,133 +1,125 @@
 import { useState } from 'react';
+import { AppIcon } from '../../components/AppArt.jsx';
+import { ActionDialog } from '../../components/Dialog.jsx';
 import Field from '../../components/Field.jsx';
+import Icon from '../../components/Icon.jsx';
+import Menu from '../../components/Menu.jsx';
+import { Row, Rows } from '../../components/Rows.jsx';
 import { api } from '../../lib/api.js';
 import { useResource } from '../../lib/useResource.js';
+
+function CreateApp({ onClose, onDone }) {
+  async function run(form) {
+    const text = (name) => form.elements.namedItem(name).value.trim();
+    await api('/api/admin/apps', {
+      method: 'POST',
+      body: JSON.stringify({
+        slug: text('slug'),
+        name: text('name'),
+        path_prefix: text('path_prefix'),
+        upstream_port: Number(text('upstream_port')),
+      }),
+    });
+    onDone();
+  }
+
+  return (
+    <ActionDialog title="登记原型" action="登记" busy="正在登记" run={run} onClose={onClose}>
+      <div className="composer">
+        <Field label="名称">
+          <input name="name" required maxLength={80} placeholder="纪要" autoFocus />
+        </Field>
+        <Field label="英文短名" hint="不能和其他原型重复">
+          <input name="slug" required maxLength={64} spellCheck={false} placeholder="notes" />
+        </Field>
+        <Field label="访问路径" hint="前后都要有斜杠">
+          <input name="path_prefix" required maxLength={128} spellCheck={false} placeholder="/notes/" />
+        </Field>
+        <Field label="端口" hint="原型在服务器上用的端口">
+          <input name="upstream_port" type="number" required min={1} max={65535} placeholder="9001" />
+        </Field>
+      </div>
+    </ActionDialog>
+  );
+}
+
+function Routes({ gateway }) {
+  if (!gateway) return null;
+  if (gateway.reload_ok) return <p className="text-note text-faint">{gateway.app_count} 个原型的访问地址都已经生效</p>;
+  return (
+    <p className="text-note text-danger" role="alert">
+      访问地址没有更新成功，原因是：{gateway.last_error || '暂时不清楚'}
+    </p>
+  );
+}
 
 export default function AppsPanel() {
   const { data, error, reload, status } = useResource('/api/admin/apps');
   const { data: gateway, reload: reloadGateway } = useResource('/api/admin/gateway');
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [confirmId, setConfirmId] = useState(null);
-  const [formError, setFormError] = useState('');
-
-  async function onCreate(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    setPending(true);
-    setFormError('');
-    try {
-      await api('/api/admin/apps', {
-        method: 'POST',
-        body: JSON.stringify({
-          slug: form.slug.value.trim(),
-          name: form.name.value.trim(),
-          path_prefix: form.path_prefix.value.trim(),
-          upstream_port: Number(form.upstream_port.value),
-        }),
-      });
-      form.reset();
-      setOpen(false);
-      reload();
-      reloadGateway();
-    } catch (err) {
-      setFormError(err.message);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  async function remove(app) {
-    setFormError('');
-    try {
-      await api(`/api/admin/apps/${app.id}`, { method: 'DELETE' });
-      setConfirmId(null);
-      reload();
-      reloadGateway();
-    } catch (err) {
-      setFormError(err.message);
-    }
-  }
+  const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState(null);
 
   const apps = data?.apps ?? [];
-  const loading = status === 'loading' && !data;
+
+  function refresh() {
+    reload();
+    reloadGateway();
+  }
 
   return (
-    <section className="panel">
-      <div className="panel__head">
-        <h2>{data ? `${apps.length} 个` : '原型'}</h2>
-        <button type="button" className="act act--strong" onClick={() => setOpen((value) => !value)}>
-          {open ? '取消' : '登记'}
+    <section>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5">
+        <Routes gateway={gateway?.gateway} />
+        <button type="button" className="btn btn--primary ml-auto" onClick={() => setCreating(true)}>
+          <Icon name="plus" />
+          登记原型
         </button>
       </div>
-      <p className="panel__help">
-        对外是路径前缀，转给原型时剥掉。
-        {gateway?.gateway
-          ? gateway.gateway.reload_ok
-            ? ` 当前路由 ${gateway.gateway.app_count} 条，已同步。`
-            : ` 数据面未同步：${gateway.gateway.last_error || '未知原因'}。`
-          : ''}
-      </p>
-      {open && (
-        <form className="composer" onSubmit={onCreate}>
-          <Field label="名称">
-            <input name="name" required maxLength={80} placeholder="纪要" />
-          </Field>
-          <Field label="短名">
-            <input name="slug" required maxLength={64} spellCheck={false} placeholder="notes" />
-          </Field>
-          <Field label="路径" wide>
-            <input name="path_prefix" required maxLength={128} spellCheck={false} placeholder="/notes/" />
-          </Field>
-          <Field label="本机端口">
-            <input name="upstream_port" type="number" required min={1} max={65535} placeholder="9001" />
-          </Field>
-          <div className="actions">
-            <button className="btn btn--primary" type="submit" disabled={pending}>
-              {pending ? '正在登记' : '登记'}
-            </button>
-          </div>
-        </form>
-      )}
-      {(formError || error) && (
+      {error ? (
         <p className="note note--bad" role="alert">
-          {formError || error}
+          {error}
         </p>
-      )}
-      {loading ? (
-        <p className="empty-copy">正在读取…</p>
-      ) : apps.length === 0 ? (
-        <p className="empty-copy">还没有登记原型。</p>
-      ) : (
-        <ul className="doors">
+      ) : null}
+      {status === 'loading' ? <p className="empty-copy">正在加载，请稍等。</p> : null}
+      {data && apps.length === 0 ? <p className="empty-copy">还没有登记过原型。</p> : null}
+      {apps.length > 0 ? (
+        <Rows label="原型">
           {apps.map((app) => (
-            <li key={app.id}>
-              <div className="doors__row">
-                <span className="doors__copy">
-                  <strong>{app.name}</strong>
-                  <span className="doors__path">
-                    {app.path_prefix} → 127.0.0.1:{app.upstream_port}
-                  </span>
-                </span>
-                {confirmId === app.id ? (
-                  <span className="row-actions">
-                    <button type="button" className="act" onClick={() => setConfirmId(null)}>
-                      取消
-                    </button>
-                    <button type="button" className="act act--danger" onClick={() => remove(app)}>
-                      确认移除
-                    </button>
-                  </span>
-                ) : (
-                  <button type="button" className="act" onClick={() => setConfirmId(app.id)}>
-                    移除
-                  </button>
-                )}
-              </div>
-            </li>
+            <Row
+              key={app.id}
+              lead={<AppIcon app={app} size={40} />}
+              title={app.name}
+              meta={
+                <>
+                  访问地址是 <span className="font-mono text-xs">{app.path_prefix}</span>，对应服务器的 {app.upstream_port} 端口
+                </>
+              }
+              end={
+                <Menu
+                  label={`管理 ${app.name}`}
+                  items={[{ label: '移除', icon: 'trash', danger: true, onSelect: () => setRemoving(app) }]}
+                />
+              }
+            />
           ))}
-        </ul>
-      )}
+        </Rows>
+      ) : null}
+      {creating ? <CreateApp onClose={() => setCreating(false)} onDone={refresh} /> : null}
+      {removing ? (
+        <ActionDialog
+          danger
+          title={`移除 ${removing.name}？`}
+          action="移除"
+          busy="正在移除"
+          onClose={() => setRemoving(null)}
+          run={async () => {
+            await api(`/api/admin/apps/${removing.id}`, { method: 'DELETE' });
+            refresh();
+          }}
+        >
+          <p>移除之后，大家会马上打不开这个原型，已经开通的试用也会一起收回。以前的试用记录会保留。</p>
+        </ActionDialog>
+      ) : null}
     </section>
   );
 }

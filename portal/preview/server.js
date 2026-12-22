@@ -1,3 +1,5 @@
+import { insightsOf } from './insights.js';
+
 const now = () => Math.floor(Date.now() / 1000);
 
 function hours(n) {
@@ -91,9 +93,12 @@ function seed() {
       username: `u${String(i).padStart(2, '0')}`,
       company: firm[0],
       title: firm[2],
-      department: '',
+      department: ['产品', '研发', '运营', '', '市场'][(i * 7) % 5],
       industry: firm[1],
-      bio: '',
+      company_size: ['1-20人', '21-100人', '101-500人', '500人以上', ''][(i * 3 + (i % 4)) % 5],
+      use_case: ['内部提效', '客户演示', '技术选型', '', '教学研究'][(i * 2 + (i % 3)) % 5],
+      referral_source: ['朋友推荐', '社区开源', '官网搜索', '展会活动', '', '销售对接'][(i * 5 + (i % 7)) % 6],
+      bio: i % 4 === 0 ? '想看看能不能用在日常工作里。' : '',
       email: `u${i}@example.com`,
       phone: `138${String(10000000 + i).slice(-8)}`,
       role: 'user',
@@ -102,16 +107,70 @@ function seed() {
     });
   }
   const apps = [
-    { id: 1, slug: 'notes', name: '纪要', path_prefix: '/notes/' },
-    { id: 2, slug: 'board', name: '看板', path_prefix: '/board/' },
-    { id: 3, slug: 'archive', name: '档案', path_prefix: '/archive/' },
-  ];
-  const grants = new Set(['1:1', '1:2', '3:1', '4:2', '4:3', '5:1']);
+    {
+      id: 1,
+      slug: 'notes',
+      name: '纪要',
+      path_prefix: '/notes/',
+      tagline: '把会议录音整理成一份清楚的纪要。',
+      intro: '上传会议录音或速记，几分钟后就能拿到一份纪要，里面写着会上讨论了什么、决定了什么，以及接下来由谁负责。\n如果有听不清或者不确定的地方，它会标出来请你确认。',
+      try_first: '上传一段十分钟以内的会议录音\n看看它列出的待办，有没有漏掉人\n把纪要改成你们团队习惯的格式',
+    },
+    {
+      id: 2,
+      slug: 'board',
+      name: '看板',
+      path_prefix: '/board/',
+      tagline: '上传表格后用中文提问，它会画成图表。',
+      intro: '你不需要会写公式。直接说你想知道什么，它会选一种合适的图表画出来，并附上简单的说明。',
+      try_first: '用自带的示例表问一句“哪个月最好”\n换成你自己的表再问一次\n把结果发给一位没看过数据的同事',
+    },
+    {
+      id: 3,
+      slug: 'archive',
+      name: '档案',
+      path_prefix: '/archive/',
+      tagline: '直接提问，就能查到以前的文件内容。',
+      intro: '把合同、方案和制度文件放在一起，然后直接提问。每个回答都会注明来自哪份文件，点开就能看到原文。',
+      try_first: '问一个你知道答案的问题，看看它找得准不准\n点开出处，核对原文',
+    },
+    {
+      id: 4,
+      slug: 'draft',
+      name: '译稿',
+      path_prefix: '/draft/',
+      tagline: '翻译长篇文档，专业词汇的译法前后统一。',
+      intro: '适合翻译合同、论文和产品文档。它会先读完全文再开始翻译，所以同一个词不会出现几种译法。',
+      try_first: '贴一段你最熟悉领域的原文\n指定三个术语的译法，看看全文有没有统一',
+    },
+    {
+      id: 5,
+      slug: 'sketch',
+      name: '草图',
+      path_prefix: '/sketch/',
+      tagline: '把手绘草图变成可以点击的网页。',
+      intro: '拍下白板上的草图，得到一个可以点击的页面，拿去和同事讨论。',
+      try_first: '拍一张手绘的登录页\n让它把按钮换个位置',
+    },
+  ].map((app) => ({ ...app, upstream_host: '127.0.0.1', upstream_port: 9000 + app.id }));
+  const grants = new Set(['1:1', '1:2', '3:1', '3:2', '3:3', '4:2', '4:3', '5:1']);
+  /* 没写的是不限时间。 */
+  const expiries = new Map([
+    ['3:1', hours(-24 * 12)],
+    ['3:2', hours(-24 * 2)],
+    ['3:3', hours(20)],
+  ]);
+  const requests = new Map([['3:4', hours(5)]]);
   const notes = [
     { id: 1, user_id: 3, app_id: 1, content: '档案那条还没开给我。先把纪要用起来。', created_at: hours(6) },
-    { id: 2, user_id: 4, content: '看板可以进。工艺那页如果要给来访看，记得单独授权。', created_at: hours(3) },
+    { id: 2, user_id: 4, content: '看板已经能打开了。如果要给来访的客人看，还需要另外给他们开通。', created_at: hours(3) },
     { id: 3, user_id: 5, content: '书院这边周五会来一趟。', created_at: hours(1.5) },
     { id: 4, user_id: 1, content: '预览用的一条留言。', created_at: hours(0.4) },
+    { id: 5, user_id: 6, app_id: 4, category: 'intent', content: '合同翻译正好需要，想了解团队版怎么收费。', created_at: hours(20) },
+    { id: 6, user_id: 9, app_id: 3, category: 'bug', content: '点开出处以后，返回会回到最顶上。', created_at: hours(31) },
+    { id: 7, user_id: 12, app_id: 2, category: 'feature', content: '希望能直接导出成 PPT。', created_at: hours(44) },
+    { id: 8, user_id: 16, app_id: 1, category: 'feedback', content: '待办列得很准，负责人偶尔会认错。', created_at: hours(52) },
+    { id: 9, user_id: 20, app_id: 1, category: 'intent', content: '我们部门每周十几场会，可以约时间聊聊吗？', created_at: hours(70) },
   ];
   const extraActions = ['logout', 'login_failure', 'update_profile', 'set_status'];
   const extras = [];
@@ -165,11 +224,13 @@ function seed() {
     users,
     apps,
     grants,
+    expiries,
+    requests,
     notes,
     events,
     nextUser: 59,
-    nextApp: 4,
-    nextNote: 5,
+    nextApp: 6,
+    nextNote: 10,
     nextEvent: events.length + 1,
   };
 }
@@ -248,12 +309,16 @@ function requireAdmin(req, res) {
 }
 
 function visibleApps(user) {
-  return state.apps
-    .filter((app) => user.role === 'admin' || state.grants.has(`${user.id}:${app.id}`))
-    .map((app) => ({
+  return state.apps.map((app) => {
+    const key = `${user.id}:${app.id}`;
+    const expiresAt = state.expiries.get(key) ?? null;
+    return {
       ...app,
-      granted: state.grants.has(`${user.id}:${app.id}`),
-    }));
+      granted: state.grants.has(key) && (expiresAt == null || expiresAt > now()),
+      expires_at: expiresAt,
+      requested_at: state.requests.get(key) ?? null,
+    };
+  });
 }
 
 function log(actorId, action, extra = {}) {
@@ -361,12 +426,12 @@ async function handle(req, res, path) {
     const title = String(body.title ?? '').trim();
     const email = String(body.email ?? '').trim();
     const phone = String(body.phone ?? '').trim();
-    if (username.length < 2) return send(res, 400, { error: '用户名需要 2–40 个字符' });
+    if (username.length < 2) return send(res, 400, { error: '用户名需要 2 到 40 个字符' });
     if (password.length < 8) return send(res, 400, { error: '密码至少要 8 位' });
-    if (!company) return send(res, 400, { error: '请填写您就职的公司' });
-    if (!title) return send(res, 400, { error: '请选择或填写您的职位' });
-    if (!email.includes('@')) return send(res, 400, { error: '邮箱格式不正确' });
-    if (!/^1\d{10}$/.test(phone)) return send(res, 400, { error: '手机号需要是 11 位、以 1 开头的数字' });
+    if (!company) return send(res, 400, { error: '请填写你所在的公司' });
+    if (!title) return send(res, 400, { error: '请填写你的职位' });
+    if (!email.includes('@')) return send(res, 400, { error: '邮箱地址不正确，请检查一下' });
+    if (!/^1\d{10}$/.test(phone)) return send(res, 400, { error: '请填写 11 位的手机号码' });
     if (state.users.some((item) => item.username.toLowerCase() === username.toLowerCase())) {
       return send(res, 400, { error: '注册没有成功' });
     }
@@ -412,10 +477,10 @@ async function handle(req, res, path) {
     const title = String(body.title ?? user.title ?? '').trim();
     const email = String(body.email ?? user.email ?? '').trim();
     const phone = String(body.phone ?? user.phone ?? '').trim();
-    if (!company) return send(res, 400, { error: '请填写您就职的公司' });
-    if (!title) return send(res, 400, { error: '请选择或填写您的职位' });
-    if (!email.includes('@')) return send(res, 400, { error: '邮箱格式不正确' });
-    if (!/^1\d{10}$/.test(phone)) return send(res, 400, { error: '手机号需要是 11 位、以 1 开头的数字' });
+    if (!company) return send(res, 400, { error: '请填写你所在的公司' });
+    if (!title) return send(res, 400, { error: '请填写你的职位' });
+    if (!email.includes('@')) return send(res, 400, { error: '邮箱地址不正确，请检查一下' });
+    if (!/^1\d{10}$/.test(phone)) return send(res, 400, { error: '请填写 11 位的手机号码' });
     Object.assign(user, {
       company,
       title,
@@ -445,20 +510,28 @@ async function handle(req, res, path) {
     return send(res, 200, { apps: visibleApps(user) });
   }
 
+  const askPath = path.match(/^\/api\/apps\/(\d+)\/request$/);
+  if (req.method === 'POST' && askPath) {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const appId = Number(askPath[1]);
+    if (!state.apps.some((app) => app.id === appId)) return send(res, 404, { error: '找不到这个原型' });
+    state.requests.set(`${user.id}:${appId}`, now());
+    return empty(res);
+  }
+
   if (req.method === 'GET' && path === '/api/notes') {
     const user = requireUser(req, res);
     if (!user) return;
-    const notes = [...state.notes]
+    const notes = state.notes
+      .filter((note) => note.user_id === user.id)
       .sort((a, b) => b.id - a.id)
       .slice(0, 100)
       .map((note) => {
-        const author = state.users.find((item) => item.id === note.user_id);
         return {
           id: note.id,
           content: note.content,
           created_at: note.created_at,
-          user_id: note.user_id,
-          username: author?.username || '已离开',
           app_id: note.app_id ?? null,
           category: note.category || 'feedback',
         };
@@ -471,13 +544,13 @@ async function handle(req, res, path) {
     if (!user) return;
     const body = await readJson(req);
     const content = String(body.content ?? '').trim();
-    if (!content) return send(res, 400, { error: '请填写内容' });
-    if (content.length > 2000) return send(res, 400, { error: '留言最多 2000 个字符' });
-    if (state.notes.length >= 100) return send(res, 400, { error: '留言已满' });
+    if (!content) return send(res, 400, { error: '请先写点内容' });
+    if (content.length > 2000) return send(res, 400, { error: '留言最多写 2000 个字' });
+    if (state.notes.filter((note) => note.user_id === user.id).length >= 100) return send(res, 400, { error: '每个人最多写 100 条留言' });
     let appId = null;
     if (body.app_id != null && body.app_id !== '') {
       appId = Number(body.app_id);
-      if (!state.apps.some((app) => app.id === appId)) return send(res, 404, { error: '试用应用不存在' });
+      if (!state.apps.some((app) => app.id === appId)) return send(res, 404, { error: '找不到这个原型' });
     }
     const categoryInput = String(body.category ?? '').trim();
     const category = categoryInput || 'feedback';
@@ -492,8 +565,6 @@ async function handle(req, res, path) {
         id: note.id,
         content: note.content,
         created_at: note.created_at,
-        user_id: user.id,
-        username: user.username,
         app_id: appId,
         category,
       },
@@ -506,12 +577,12 @@ async function handle(req, res, path) {
     if (!user) return;
     const id = Number(dropNote[1]);
     const index = state.notes.findIndex((note) => note.id === id && note.user_id === user.id);
-    if (index < 0) return send(res, 404, { error: '留言不存在' });
+    if (index < 0) return send(res, 404, { error: '找不到这条留言' });
     state.notes.splice(index, 1);
     return empty(res);
   }
 
-  if (!path.startsWith('/api/admin/')) return send(res, 404, { error: '门禁还没有这个接口' });
+  if (!path.startsWith('/api/admin/')) return send(res, 404, { error: '这个功能暂时用不了' });
   const actor = requireAdmin(req, res);
   if (!actor) return;
   const params = queryOf(req);
@@ -542,11 +613,11 @@ async function handle(req, res, path) {
     const email = String(body.email ?? '').trim();
     const phone = String(body.phone ?? '').trim();
     if (username.length < 2 || password.length < 8) {
-      return send(res, 400, { error: '用户名需要 2–40 个字符，密码至少 8 位' });
+      return send(res, 400, { error: '用户名需要 2 到 40 个字符，密码至少 8 位' });
     }
     if (!company || !title) return send(res, 400, { error: '请填写公司和职位' });
-    if (!email.includes('@')) return send(res, 400, { error: '邮箱格式不正确' });
-    if (!/^1\d{10}$/.test(phone)) return send(res, 400, { error: '手机号需要是 11 位、以 1 开头的数字' });
+    if (!email.includes('@')) return send(res, 400, { error: '邮箱地址不正确，请检查一下' });
+    if (!/^1\d{10}$/.test(phone)) return send(res, 400, { error: '请填写 11 位的手机号码' });
     if (state.users.some((user) => user.username.toLowerCase() === username.toLowerCase())) {
       return send(res, 400, { error: '用户名已被占用' });
     }
@@ -608,7 +679,7 @@ async function handle(req, res, path) {
       if (key.startsWith(`${id}:`)) state.grants.delete(key);
     }
     for (const appId of [...new Set(body.app_ids.map(Number))]) {
-      if (!state.apps.some((app) => app.id === appId)) return send(res, 400, { error: '试用应用不存在' });
+      if (!state.apps.some((app) => app.id === appId)) return send(res, 400, { error: '找不到这个原型' });
       state.grants.add(`${id}:${appId}`);
     }
     log(actor.id, 'replace_grants', { target: id });
@@ -652,7 +723,7 @@ async function handle(req, res, path) {
     if (state.apps.some((app) => prefixesConflict(app.path_prefix, normalized.prefix))) {
       return send(res, 400, { error: '试用路径不能包含另一条已登记的路径' });
     }
-    const app = { id: state.nextApp, slug, name, path_prefix: normalized.prefix };
+    const app = { id: state.nextApp, slug, name, path_prefix: normalized.prefix, upstream_host: '127.0.0.1', upstream_port: Number(body.upstream_port) };
     state.nextApp += 1;
     state.apps.push(app);
     log(actor.id, 'create_app', { app: app.id, detail: slug });
@@ -663,7 +734,7 @@ async function handle(req, res, path) {
   if (req.method === 'DELETE' && removeApp) {
     const id = Number(removeApp[1]);
     const index = state.apps.findIndex((app) => app.id === id);
-    if (index < 0) return send(res, 404, { error: '试用应用不存在' });
+    if (index < 0) return send(res, 404, { error: '找不到这个原型' });
     const [app] = state.apps.splice(index, 1);
     for (const key of [...state.grants]) {
       if (key.endsWith(`:${id}`)) state.grants.delete(key);
@@ -675,7 +746,7 @@ async function handle(req, res, path) {
   if (req.method === 'GET' && path === '/api/admin/grants') {
     const grants = [...state.grants].map((key) => {
       const [userId, appId] = key.split(':');
-      return { user_id: Number(userId), app_id: Number(appId) };
+      return { user_id: Number(userId), app_id: Number(appId), expires_at: state.expiries.get(key) ?? null };
     });
     return send(res, 200, { grants, preview: true });
   }
@@ -685,134 +756,22 @@ async function handle(req, res, path) {
     const userId = Number(body.user_id);
     const appId = Number(body.app_id);
     if (!state.users.some((user) => user.id === userId)) return send(res, 404, { error: '用户不存在' });
-    if (!state.apps.some((app) => app.id === appId)) return send(res, 404, { error: '试用应用不存在' });
+    if (!state.apps.some((app) => app.id === appId)) return send(res, 404, { error: '找不到这个原型' });
     const key = `${userId}:${appId}`;
-    if (req.method === 'POST') state.grants.add(key);
-    else state.grants.delete(key);
+    state.expiries.delete(key);
+    if (req.method === 'POST') {
+      state.grants.add(key);
+      state.requests.delete(key);
+      if (body.expires_at != null) state.expiries.set(key, Number(body.expires_at));
+    } else {
+      state.grants.delete(key);
+    }
     log(actor.id, req.method === 'POST' ? 'grant' : 'revoke_grant', { target: userId, app: appId });
     return empty(res);
   }
 
   if (req.method === 'GET' && path === '/api/admin/insights') {
-    const apps = state.apps.map((app, index) => ({
-      id: app.id,
-      name: app.name,
-      path_prefix: app.path_prefix,
-      granted_users: [5, 3, 2][index] ?? 0,
-      testers: [3, 2, 1][index] ?? 0,
-      repeat_testers: [2, 1, 0][index] ?? 0,
-      allow_hits: [8, 4, 1][index] ?? 0,
-      last_seen: now() - 3600 * (index + 1),
-      denies: [0, 4, 2][index] ?? 0,
-      notes: [2, 1, 0][index] ?? 0,
-      bugs: [1, 0, 0][index] ?? 0,
-      features: [0, 1, 0][index] ?? 0,
-      intents: [1, 0, 0][index] ?? 0,
-    }));
-    return send(res, 200, {
-      roster: state.users.length,
-      app_count: apps.length,
-      portal_people: 5,
-      deny_count: apps.reduce((sum, app) => sum + app.denies, 0),
-      apps,
-      funnel: {
-        registered_users: state.users.length,
-        granted_users: 10,
-        logged_in_users: 5,
-        active_trial_users: 4,
-        repeat_trial_users: 3,
-        feedback_users: 4,
-      },
-      companies: [
-        { label: '北窗', people: 12, active_testers: 3 },
-        { label: '青田', people: 9, active_testers: 2 },
-        { label: '河岸', people: 7, active_testers: 2 },
-        { label: '未填公司', people: 4, active_testers: 0 },
-      ],
-      industries: [
-        { label: '互联网', people: 10, active_testers: 3 },
-        { label: '医疗', people: 6, active_testers: 2 },
-      ],
-      company_sizes: [
-        { label: '21-100人', people: 18, active_testers: 4 },
-        { label: '101-500人', people: 14, active_testers: 3 },
-        { label: '1-20人', people: 12, active_testers: 1 },
-      ],
-      referral_sources: [
-        { label: '朋友推荐', people: 16, active_testers: 4 },
-        { label: '社区开源', people: 14, active_testers: 3 },
-        { label: '官网搜索', people: 10, active_testers: 1 },
-      ],
-      use_cases: [
-        { label: '内部提效', people: 20, active_testers: 4 },
-        { label: '技术选型', people: 14, active_testers: 3 },
-      ],
-      high_intent_leads: [
-        {
-          user_id: 3,
-          username: 'mei',
-          company: '青田',
-          company_size: '101-500人',
-          industry: '医疗',
-          title: '产品',
-          use_case: '临床流程验证',
-          referral_source: '朋友推荐',
-          apps_used: 2,
-          total_hits: 8,
-          notes_count: 1,
-          last_seen: now() - 7200,
-        },
-      ],
-      feedback_attribution: state.notes.map((n) => {
-        const u = state.users.find((x) => x.id === n.user_id);
-        const a = state.apps.find((x) => x.id === n.app_id);
-        return {
-          id: n.id,
-          category: n.category || 'feedback',
-          content: n.content,
-          created_at: n.created_at,
-          user_id: n.user_id,
-          username: u?.username || '—',
-          company: u?.company || '',
-          company_size: u?.company_size || '',
-          industry: u?.industry || '',
-          title: u?.title || '',
-          app_id: n.app_id ?? null,
-          app_name: a?.name || null,
-          allow_hits: n.app_id ? 4 : 0,
-        };
-      }),
-      cross: [
-        {
-          user_id: 3,
-          username: 'mei',
-          company: '青田',
-          industry: '医疗',
-          title: '产品',
-          app_id: 1,
-          app_name: '纪要',
-          allow_hits: 4,
-          last_seen: now() - 7200,
-        },
-        {
-          user_id: 1,
-          username: 'ada',
-          company: '北窗',
-          industry: '互联网',
-          title: '设计',
-          app_id: 2,
-          app_name: '看板',
-          allow_hits: 2,
-          last_seen: now() - 3600,
-        },
-      ],
-      logins_by_day: [
-        { day: '2026-12-11', logins: 3 },
-        { day: '2026-12-12', logins: 6 },
-        { day: '2026-12-13', logins: 2 },
-        { day: '2026-12-14', logins: 4 },
-      ],
-    });
+    return send(res, 200, insightsOf(state, now()));
   }
 
   if (req.method === 'GET' && path === '/api/admin/events') {
@@ -838,11 +797,12 @@ async function handle(req, res, path) {
   if (req.method === 'DELETE' && path === '/api/admin/events') {
     const cutoff = now() - 7 * 24 * 3600;
     const before = state.events.length;
-    state.events = state.events.filter((event) => event.created_at >= cutoff);
+    const cleared = ['login_failure', 'authz_deny', 'register_failure', 'authz_allow', 'logout', 'route_reload_ok'];
+    state.events = state.events.filter((event) => event.created_at >= cutoff || !cleared.includes(event.action));
     const deleted = before - state.events.length;
     log(actor.id, 'prune_events', { detail: String(deleted) });
     return send(res, 200, { deleted });
   }
 
-  send(res, 404, { error: '门禁还没有这个接口' });
+  send(res, 404, { error: '这个功能暂时用不了' });
 }

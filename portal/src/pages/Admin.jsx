@@ -7,10 +7,10 @@ import GrantsPanel from './admin/GrantsPanel.jsx';
 import UsersPanel from './admin/UsersPanel.jsx';
 
 const PAGES = {
-  users: { title: '用户', lede: '开通、停用、改角色。' },
-  apps: { title: '原型', lede: '登记会改写网关路由。' },
-  grants: { title: '访问控制', lede: '人和原型交叉，格子里授予或收回。' },
-  events: { title: '操作日志', lede: '登录、授权、被挡在门外。打开原型本身不记。' },
+  users: { title: '用户管理', lede: '在这里新建账号、调整角色，或者停用不再使用的账号。' },
+  apps: { title: '原型管理', lede: '登记一个原型之后，它就有了自己的访问地址，可以开通给别人试用。' },
+  grants: { title: '访问控制', lede: '点开任意一格，就可以决定这个人能不能用这个原型，以及可以用到哪一天。' },
+  events: { title: '操作日志', lede: '这里可以查到谁登录过、谁做了什么修改，以及谁因为没有权限而打不开原型。' },
 };
 
 export default function Admin() {

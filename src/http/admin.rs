@@ -13,7 +13,7 @@ use crate::{
     domain::{
         check_password, check_profile, check_slug, check_upstream, check_username, exact_role,
         first_conflicting_pair, grant_expiry_utc, AppView, CreateAppBody, CreateUserBody,
-        GrantBody, ReplaceGrantsBody, RoleBody, StatusBody,
+        GrantBody, ReplaceGrantsBody, ResetPasswordBody, RoleBody, StatusBody,
     },
     error::{ApiError, AppResult},
     state::AppState,
@@ -49,7 +49,7 @@ pub async fn list_users(
 ) -> AppResult<Json<serde_json::Value>> {
     let actor = require_admin(&state, &headers).await?;
     if !state.admin_limiter.allow(&format!("admin:{}", actor.id)) {
-        return Err(ApiError::TooMany("请求太频繁".to_string()));
+        return Err(ApiError::TooMany("操作太快了，请稍后再试".to_string()));
     }
     let page = query.page.unwrap_or(1);
     let limit = query
@@ -168,6 +168,40 @@ pub async fn revoke_sessions(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// 用户忘了密码时由管理员重置。对方所有会话一起结束。
+pub async fn reset_password(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<ResetPasswordBody>,
+) -> AppResult<StatusCode> {
+    let actor = require_admin(&state, &headers).await?;
+    require_origin(&state, &headers)?;
+    require_positive(id)?;
+    if actor.id == id {
+        return Err(ApiError::BadRequest(
+            "改自己的密码需要先核对当前密码".to_string(),
+        ));
+    }
+    check_password(&body.password).map_err(ApiError::BadRequest)?;
+    let hash = hash_password_off_thread(&state.password_slots, &body.password).await?;
+    let removed = state.db.set_password(id, &hash, None).await?;
+    state.session_hashes.remove_many(&removed);
+    state.authz_cache.invalidate_user(id);
+    state
+        .db
+        .log_event(
+            Some(actor.id),
+            Some(id),
+            None,
+            "reset_password",
+            None,
+            client_ip(&headers).as_deref(),
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn list_apps(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -252,24 +286,17 @@ pub async fn create_app(
         upstream_host: host.clone(),
         upstream_port: i64::from(body.upstream_port),
     });
-    let status = match sync::publish(&next, state.config.nginx_generated_dir.as_deref()).await {
+    let status = match publish_accepted(&state, &next).await {
         Ok(status) => status,
-        Err(error) => return Err(pending.rollback_keeping(error).await),
-    };
-    if !status.reload_ok {
-        let message = status
-            .last_error
-            .clone()
-            .unwrap_or_else(|| "Nginx 没有接受新的路由".to_string());
-        remember_gateway(&state, status);
-        log_route(&state, false, Some(&message)).await;
-        return Err(pending.rollback_keeping(ApiError::Internal(message)).await);
-    }
-    if let Err(error) = pending.commit().await {
-        // 这一行没有留下，但 live 可能已经换成新配置。按库里的名单再发一次。
-        if let Err(republish_error) = publish_routes(&state).await {
-            tracing::error!(%republish_error, "create_app republish");
+        Err(error) => {
+            let error = pending.rollback_keeping(error).await;
+            log_route(&state, false, Some(error.message())).await;
+            restore_routes(&state).await;
+            return Err(error);
         }
+    };
+    if let Err(error) = pending.commit().await {
+        restore_routes(&state).await;
         return Err(error);
     }
     remember_apps(&state, next);
@@ -298,28 +325,23 @@ pub async fn delete_app(
     let _apps = state.apps_lock.lock().await;
     let current = state.db.list_apps().await?;
     if !current.iter().any(|app| app.id == id) {
-        return Err(ApiError::NotFound("试用应用不存在".to_string()));
+        return Err(ApiError::NotFound("找不到这个原型".to_string()));
     }
     let remaining: Vec<_> = current.into_iter().filter(|app| app.id != id).collect();
-    let status = sync::publish(&remaining, state.config.nginx_generated_dir.as_deref()).await?;
-    if !status.reload_ok {
-        remember_gateway(&state, status.clone());
-        log_route(&state, false, status.last_error.as_deref()).await;
-        return Err(ApiError::Internal(
-            status
-                .last_error
-                .unwrap_or_else(|| "Nginx 没有接受新的路由".to_string()),
-        ));
-    }
+    let status = match publish_accepted(&state, &remaining).await {
+        Ok(status) => status,
+        Err(error) => {
+            log_route(&state, false, Some(error.message())).await;
+            restore_routes(&state).await;
+            return Err(error);
+        }
+    };
     if let Err(error) = state
         .db
         .delete_app(actor.id, id, client_ip(&headers).as_deref())
         .await
     {
-        // live 已经切走。按仍在库里的名单再发一次，然后把删除错误返回去。
-        if let Err(republish_error) = publish_routes(&state).await {
-            tracing::error!(%republish_error, "delete_app republish");
-        }
+        restore_routes(&state).await;
         return Err(error);
     }
     remember_apps(&state, remaining);
@@ -343,6 +365,26 @@ pub async fn gateway_status(
         "gateway": gateway,
         "authz_ok_cache_seconds": state.config.authz_ok_cache_seconds,
     })))
+}
+
+/// 发布一份名单。Nginx 没有接受也算错误。
+async fn publish_accepted(state: &AppState, apps: &[AppView]) -> AppResult<sync::GatewayStatus> {
+    let status = sync::publish(apps, state.config.nginx_generated_dir.as_deref()).await?;
+    if status.reload_ok {
+        return Ok(status);
+    }
+    let message = status
+        .last_error
+        .unwrap_or_else(|| "Nginx 没有接受新的路由".to_string());
+    Err(ApiError::Internal(message))
+}
+
+/// 这次改动没有成。按库里的名单再发一次，staging 里就不会留着那份失败的配置：
+/// 否则 Nginx 重启后可能把它捡起来，live 和库对不上，`/ready` 也一直报错。
+async fn restore_routes(state: &AppState) {
+    if let Err(error) = publish_routes(state).await {
+        tracing::error!(%error, "restore routes");
+    }
 }
 
 async fn publish_routes(state: &AppState) -> AppResult<()> {
@@ -399,6 +441,10 @@ pub async fn grant(
     require_positive(body.user_id)?;
     require_positive(body.app_id)?;
     let expires_at = grant_expiry_utc(body.expires_at).map_err(ApiError::BadRequest)?;
+    // 归档的原型行还在，外键拦不住。
+    if !state.db.app_exists(body.app_id).await? {
+        return Err(ApiError::NotFound("找不到这个原型".to_string()));
+    }
     state
         .db
         .grant(body.user_id, body.app_id, expires_at.as_deref())
@@ -431,7 +477,7 @@ pub async fn revoke_grant(
         return Err(ApiError::NotFound("用户不存在".to_string()));
     }
     if !state.db.app_exists(body.app_id).await? {
-        return Err(ApiError::NotFound("试用应用不存在".to_string()));
+        return Err(ApiError::NotFound("找不到这个原型".to_string()));
     }
     state.db.revoke_grant(body.user_id, body.app_id).await?;
     state.authz_cache.invalidate_pair(body.user_id, body.app_id);
@@ -462,6 +508,8 @@ const EVENT_ACTIONS: &[&str] = &[
     "set_role",
     "delete_user",
     "revoke_sessions",
+    "change_password",
+    "reset_password",
     "replace_grants",
     "grant",
     "revoke_grant",

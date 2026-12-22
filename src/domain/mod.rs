@@ -2,8 +2,8 @@ mod prefix;
 mod utc;
 
 pub use prefix::{
-    first_conflicting_pair, is_safe_path, normalize_prefix, one_segment_prefix, prefix_covers,
-    prefixes_conflict, request_path, reserved_segment, same_prefix,
+    first_conflicting_pair, is_safe_path, normalize_prefix, one_segment_prefix, prefixes_conflict,
+    request_path, reserved_segment, same_prefix,
 };
 pub use utc::{grant_expiry_utc, utc_datetime_to_unix};
 
@@ -136,13 +136,6 @@ pub struct AppView {
     pub upstream_port: i64,
 }
 
-pub fn match_app_list<'a>(apps: &'a [AppView], original_uri: &str) -> Option<&'a AppView> {
-    let path = request_path(original_uri)?;
-    apps.iter()
-        .filter(|app| prefix_covers(&app.path_prefix, path))
-        .max_by_key(|app| app.path_prefix.len())
-}
-
 #[derive(Debug, Deserialize)]
 pub struct LoginBody {
     pub username: String,
@@ -223,10 +216,10 @@ pub fn exact_role(role: &str) -> Result<(), String> {
 pub fn check_username(username: &str) -> Result<(), String> {
     let len = username.chars().count();
     if !(2..=40).contains(&len) {
-        return Err("用户名需要 2–40 个字符".to_string());
+        return Err("用户名需要 2 到 40 个字符".to_string());
     }
     if username.chars().any(banned_username_char) {
-        return Err("用户名不能包含空白、控制字符或不可见格式字符".to_string());
+        return Err("用户名里不能有空格或看不见的字符".to_string());
     }
     Ok(())
 }
@@ -265,10 +258,10 @@ pub fn check_email(email: &str) -> Result<String, String> {
             .chars()
             .any(|ch| ch.is_control() || ch.is_whitespace())
     {
-        return Err("邮箱格式不正确".to_string());
+        return Err("邮箱地址不正确，请检查一下".to_string());
     }
     let Some((local, domain)) = email.split_once('@') else {
-        return Err("邮箱格式不正确".to_string());
+        return Err("邮箱地址不正确，请检查一下".to_string());
     };
     if local.is_empty()
         || domain.is_empty()
@@ -278,7 +271,7 @@ pub fn check_email(email: &str) -> Result<String, String> {
         || email.matches('@').count() != 1
         || !email.is_ascii()
     {
-        return Err("邮箱格式不正确".to_string());
+        return Err("邮箱地址不正确，请检查一下".to_string());
     }
     Ok(email)
 }
@@ -291,7 +284,7 @@ pub fn check_phone(phone: &str) -> Result<String, String> {
     {
         Ok(phone.to_string())
     } else {
-        Err("手机号需要是 11 位、以 1 开头的数字".to_string())
+        Err("请填写 11 位的手机号码".to_string())
     }
 }
 
@@ -320,10 +313,10 @@ pub fn check_profile(
         }
     }
     if company.is_empty() {
-        return Err("请填写您就职的公司".to_string());
+        return Err("请填写你所在的公司".to_string());
     }
     if title.is_empty() {
-        return Err("请选择或填写您的职位".to_string());
+        return Err("请填写你的职位".to_string());
     }
     Ok(Profile {
         company: company.to_string(),
@@ -363,6 +356,17 @@ pub fn check_upstream(host: &str, port: u16, reserved_ports: &[u16]) -> Result<S
         return Err("上游端口不能占用网关自己的端口".to_string());
     }
     Ok(host.to_string())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangePasswordBody {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResetPasswordBody {
+    pub password: String,
 }
 
 #[derive(Debug, Deserialize)]

@@ -27,8 +27,13 @@ struct IssuedSession {
 }
 
 /// Nginx 在 401 时把原始地址放在 `X-Original-URI`，这里收成一个编码过的 `from`。
+/// 只有打开页面才跳登录页。脚本发的请求要拿到 401，不然会把登录页的 HTML 当成接口数据。
 #[allow(clippy::unused_async)]
 pub async fn login_redirect(headers: HeaderMap) -> Response {
+    if !is_navigation(&headers) {
+        let error = ApiError::Unauthorized("登录已失效，请重新登录".to_string());
+        return error.into_response();
+    }
     let original = headers
         .get("x-original-uri")
         .and_then(|value| value.to_str().ok())
@@ -36,6 +41,15 @@ pub async fn login_redirect(headers: HeaderMap) -> Response {
     let from = login_from_value(original);
     let location = super::ascii_location(&format!("/login?from={from}"));
     Redirect::to(&location).into_response()
+}
+
+/// 浏览器在 HTTPS 和本机地址上会带 `Sec-Fetch-Mode`。没有这个头时看它要不要 HTML。
+fn is_navigation(headers: &HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    match text("sec-fetch-mode") {
+        Some(mode) => mode == "navigate",
+        None => text("accept").is_some_and(|accept| accept.contains("text/html")),
+    }
 }
 
 pub async fn json(
@@ -106,9 +120,6 @@ fn failed_login(state: &AppState, username: &str, peer: &str, ip: &str) -> ApiEr
 fn note_login_failure(db: Arc<Db>, ip: &str) {
     let ip = ip.to_string();
     tokio::spawn(async move {
-        if let Err(error) = db.prune_login_failures().await {
-            tracing::warn!(%error, "prune login_failure");
-        }
         if let Err(error) = db
             .log_event(None, None, None, "login_failure", None, Some(&ip))
             .await
@@ -136,7 +147,7 @@ async fn issue_session(
     }
     let ip_key = format!("login:ip:{ip}");
     if !state.login_limiter.allow(&ip_key) {
-        return Err(ApiError::TooMany("尝试次数过多".to_string()));
+        return Err(ApiError::TooMany("尝试次数太多了，请稍后再试".to_string()));
     }
     if username.chars().count() > 40 {
         return Err(failed_login(state, username, &peer, &ip));
@@ -147,7 +158,7 @@ async fn issue_session(
         None => format!("login:miss:{}", username.to_lowercase()),
     };
     if !state.login_limiter.allow(&name_key) {
-        return Err(ApiError::TooMany("尝试次数过多".to_string()));
+        return Err(ApiError::TooMany("尝试次数太多了，请稍后再试".to_string()));
     }
     let stored = row
         .as_ref()
@@ -185,4 +196,33 @@ async fn issue_session(
         tracing::warn!(%error, "login_success event");
     }
     Ok(IssuedSession { user, token })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_navigation;
+    use axum::http::{HeaderMap, HeaderValue};
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for &(name, value) in pairs {
+            map.insert(name, HeaderValue::from_static(value));
+        }
+        map
+    }
+
+    #[test]
+    fn only_page_loads_go_to_the_login_page() {
+        assert!(is_navigation(&headers(&[("sec-fetch-mode", "navigate")])));
+        assert!(!is_navigation(&headers(&[
+            ("sec-fetch-mode", "cors"),
+            ("accept", "text/html"),
+        ])));
+        assert!(is_navigation(&headers(&[(
+            "accept",
+            "text/html,application/xhtml+xml"
+        )])));
+        assert!(!is_navigation(&headers(&[("accept", "*/*")])));
+        assert!(!is_navigation(&HeaderMap::new()));
+    }
 }

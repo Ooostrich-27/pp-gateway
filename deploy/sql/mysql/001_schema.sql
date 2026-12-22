@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS apps (
     upstream_host VARCHAR(16) NOT NULL DEFAULT '127.0.0.1',
     upstream_port INT UNSIGNED NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- 移除原型是归档：行留着，试用记录才对得上。slug 和 path_prefix 换成 'archived <id>'，原来的名字可以再用。
+    archived_at TIMESTAMP NULL DEFAULT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uk_apps_slug (slug),
     UNIQUE KEY uk_apps_path_prefix (path_prefix)
@@ -104,7 +106,11 @@ CREATE TABLE IF NOT EXISTS app_usage (
     app_id BIGINT UNSIGNED NOT NULL,
     first_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- 鉴权次数，不是访问次数。看人来过几次用 visits：隔 30 分钟再来算新的一次。
     allow_hits BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    visits INT UNSIGNED NOT NULL DEFAULT 1,
+    -- 按北京时间算有几天来过。
+    active_days INT UNSIGNED NOT NULL DEFAULT 1,
     PRIMARY KEY (user_id, app_id),
     KEY idx_usage_app (app_id, last_seen),
     CONSTRAINT fk_usage_user FOREIGN KEY (user_id) REFERENCES users (id),

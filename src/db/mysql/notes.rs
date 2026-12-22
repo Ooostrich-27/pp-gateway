@@ -52,7 +52,7 @@ impl Db {
                 .await
                 .map_err(internal)?;
         if count >= 100 {
-            return Err(ApiError::BadRequest("备忘最多 100 条".to_string()));
+            return Err(ApiError::BadRequest("每个人最多写 100 条留言".to_string()));
         }
         let result = sqlx::query(
             "INSERT INTO notes (user_id, content, app_id, category) VALUES (?, ?, ?, ?)",
@@ -76,7 +76,7 @@ impl Db {
         .fetch_optional(&mut *tx)
         .await
         .map_err(internal)?
-        .ok_or_else(|| ApiError::Internal("写入后无法读取备忘".to_string()))?;
+        .ok_or_else(|| ApiError::Internal("写入后无法读取留言".to_string()))?;
         tx.commit().await.map_err(internal)?;
         Ok(note)
     }
@@ -90,7 +90,7 @@ impl Db {
             .map_err(internal)?
             .rows_affected();
         if deleted != 1 {
-            return Err(ApiError::NotFound("备忘不存在".to_string()));
+            return Err(ApiError::NotFound("找不到这条留言".to_string()));
         }
         Ok(())
     }

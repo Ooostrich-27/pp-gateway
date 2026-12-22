@@ -1,33 +1,46 @@
 # 安全
 
-公网只开宿主 Nginx 的 443。鉴权听 `127.0.0.1:3001`，产品 Nginx 听 `127.0.0.1:8080`。不要改到公网地址。改到公网后，调用方可以自己写 `X-Real-IP`。
+## 报告漏洞
 
-`GET /health` 不查登录，也不查数据库。`GET /ready` 查数据库和路由。不要把 `/internal/stub_status` 和 `/internal/authz` 做成公网 location。鉴权挂了，受保护路径 503。
+请通过 GitHub 的[私密漏洞报告](https://github.com/Ooostrich-27/pp-gateway/security/advisories/new)联系我们，不要在公开的 issue 里描述细节。
 
-## 配置
+报告里请写明版本、部署方式和复现步骤。不要附上令牌、数据库密码、注册码或会话 cookie。
 
-`PUBLIC_ORIGIN` 等于浏览器地址栏中的源，不带路径。登录、注册、登出、改资料、留言的写、管理端的写，都要求 `Origin` 与它相同。比较时去掉末尾的 `/`。读接口不检查。
+项目处于早期阶段，安全修复只针对 `main` 分支和最新版本。
 
-未设置 `COOKIE_SECURE` 时，源以 `https://` 开头就加 `Secure`。cookie 是 HttpOnly、`SameSite=Lax`，默认路径 `/`。`COOKIE_NAME` 保持 `pp_session`。授权缓存键和空 cookie 判断都写死了这个名字。
+## 部署时必须遵守
 
-`INTERNAL_AUTH_TOKEN` 至少 16 个字符，不能是 `replace-me`、`changeme`、`example`。`location = /internal/authz` 必须带 `internal`。路径中含 `..`、`//` 或 `%2e` 时拒绝。
+- 公网只开放宿主 Nginx 的 443 端口。鉴权服务监听 `127.0.0.1:3001`，网关 Nginx 监听 `127.0.0.1:8080`，不要改成公网地址。否则任何人都可以伪造 `X-Real-IP`，绕过限流和登录锁定。
+- 不要把 `/internal/` 下的地址开放到公网。
+- `PUBLIC_ORIGIN` 必须与浏览器地址栏里的源完全一致。
+- `INTERNAL_AUTH_TOKEN` 使用随机值，至少 16 个字符。包含 `replace-me`、`changeme`、`example` 的值会被拒绝。
+- 数据库运行账号只授予增删改查权限。通过网络连接数据库时开启 `DB_SSL`。
+- 只接入你信任的原型，原因见下面的[已知边界](#已知边界)。
 
-`REGISTER_CODE` 不设置或留空时，注册开放。设置后至少 12 个字符。注册码不对、用户名是保留字、用户名已被占用，对外都是「注册没有成功」。
+## 防护措施
 
-转到原型的请求清空 Cookie、Authorization 和客户端 `X-Forwarded-For`，隐藏原型的 `Set-Cookie`。原型得到 `X-User-Id` 和 `X-User-Role`。邮箱和手机不放进这些头。
+**会话**
 
-进程按 `X-Real-IP` 计数。登录先按地址限速，再按用户 id。同一小写用户名和 `X-Real-IP` 在 5 分钟内登录失败 5 次后，再锁 5 分钟：内存最多 1024 条，进程重启清空，锁定期间不验密码、不写登录失败，记满时新的键直接拒绝。请求体：接口 64KB，试用默认 16MB。运行账号只有 `SELECT`、`INSERT`、`UPDATE`、`DELETE`。连接 RDS 时 `DB_SSL=true`。
+- cookie 里是 32 字节的随机令牌，数据库只保存它的 SHA-256。
+- cookie 带有 `HttpOnly` 和 `SameSite=Lax`，使用 HTTPS 时带有 `Secure`。
+- 密码使用 Argon2id 哈希。
+- 修改密码会让其他会话失效，管理员也可以吊销某个人的全部会话。
 
-Nginx 授权缓存目录是 `/var/cache/nginx/pp_gateway`。缓存键包含原始会话 cookie。生成的路由文件不含令牌。含令牌的 conf 在 `/tmp`，0640。
+**请求**
 
-## 会话
+- 所有写操作都检查 `Origin`。
+- 登录和注册在 Nginx 和鉴权服务两层限流。同一用户名和来源地址连续失败 5 次，锁定 5 分钟。锁定记录保存在内存里，重启后清空。
+- 接口请求体最大 64 KB，原型请求体默认最大 16 MB。
 
-cookie 中是 32 字节随机令牌的十六进制，库内保存 SHA-256。密码哈希为 Argon2id。进程内存中有一份已签发会话的哈希名单。不在名单中的 cookie 直接 401，不访问数据库。名单中的会话以数据库为准。
+**原型**
 
-Nginx 对 200、401、403 大约各缓存 1 秒。放行缓存最长 5 秒。禁用、收回或授权到期后，已缓存的放行在过期前仍然有效。`expires_at` 为空表示授权不过期。
+- 转发前会清除 cookie、`Authorization` 和客户端传来的 `X-Forwarded-For`，原型拿不到用户的会话。
+- 原型只收到用户编号和角色，收不到邮箱和手机号。
+- 原型返回的 `Set-Cookie` 会被丢弃。
+- 鉴权服务不可用时，受保护的路径返回 503，不会放行。
 
-试用页面与 `/api` 在同一域名时，页面中的脚本可以让浏览器附带 cookie 调用这些接口。cookie 为 HttpOnly。这份部署不拆域名。
+## 已知边界
 
-## 报告
-
-优先使用 GitHub 私人安全公告。说明版本和 Nginx 的接入方式。不要附上令牌、数据库密码、注册码或会话 cookie。
+- 原型和门户在同一个域名下。原型页面里的脚本读不到会话 cookie，但可以用当前用户的身份调用门户的接口。
+- 停用账号、收回授权或授权到期之后，已经缓存的放行结果最多还会生效 5 秒，默认大约 1 秒。
+- 会话名单和登录锁定都保存在进程内存里，因此鉴权服务只能运行一份。

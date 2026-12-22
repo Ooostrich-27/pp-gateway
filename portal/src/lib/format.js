@@ -1,22 +1,24 @@
 export const ACTION_LABELS = {
   login_success: '登录',
   login_failure: '登录失败',
-  logout: '登出',
-  authz_deny: '拒绝进入',
-  authz_allow: '放行',
-  route_reload_ok: '路由已同步',
-  route_reload_fail: '路由未同步',
+  logout: '退出登录',
+  authz_deny: '没有权限',
+  authz_allow: '打开原型',
+  route_reload_ok: '地址更新成功',
+  route_reload_fail: '地址更新失败',
   register_failure: '注册失败',
   register_success: '注册',
   create_user: '新建用户',
   update_profile: '更新资料',
-  set_status: '更改状态',
+  set_status: '启用或停用',
   set_role: '更改角色',
   delete_user: '删除用户',
-  revoke_sessions: '结束会话',
-  replace_grants: '覆盖授权',
-  grant: '授予',
-  revoke_grant: '收回',
+  revoke_sessions: '强制下线',
+  change_password: '修改密码',
+  reset_password: '重置密码',
+  replace_grants: '重设试用权限',
+  grant: '开通试用',
+  revoke_grant: '收回试用',
   create_app: '登记原型',
   delete_app: '移除原型',
   prune_events: '清理记录',
@@ -40,6 +42,8 @@ export const ACTION_TONES = {
   set_role: 'ink',
   delete_user: 'clay',
   revoke_sessions: 'muted',
+  change_password: 'muted',
+  reset_password: 'ink',
   replace_grants: 'muted',
   grant: 'sage',
   revoke_grant: 'muted',
@@ -49,10 +53,10 @@ export const ACTION_TONES = {
 };
 
 export const NOTE_CATEGORY_LABELS = {
-  feedback: '体验反馈',
-  bug: '问题缺陷',
-  feature: '需求建议',
-  intent: '合作意向',
+  feedback: '使用感受',
+  bug: '遇到问题',
+  feature: '功能建议',
+  intent: '想进一步聊聊',
 };
 
 export const NOTE_CATEGORY_TONES = {
@@ -75,10 +79,10 @@ export const COMPANY_SIZE_OPTIONS = [
 export const REFERRAL_SOURCE_OPTIONS = [
   { value: '', label: '未选择' },
   { value: '朋友推荐', label: '朋友推荐' },
-  { value: '官网搜索', label: '官网 / 搜索' },
-  { value: '社区开源', label: '社区 / 开源' },
-  { value: '销售对接', label: '销售 / 顾问对接' },
-  { value: '展会活动', label: '展会 / 活动' },
+  { value: '官网搜索', label: '官网或搜索' },
+  { value: '社区开源', label: '社区或开源项目' },
+  { value: '销售对接', label: '销售或顾问介绍' },
+  { value: '展会活动', label: '展会或活动' },
 ];
 
 export const PAGE_LIMIT_OPTIONS = [
@@ -98,6 +102,7 @@ export function formatWhen(unix) {
 
 export function eventDetail(detail) {
   if (!detail || detail === 'no_grant' || /^\d+$/.test(detail)) return '';
+  if (detail === 'expired') return '试用已经到期';
   return detail;
 }
 

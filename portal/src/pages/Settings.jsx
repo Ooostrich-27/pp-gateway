@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import Field from '../components/Field.jsx';
 import PageHead from '../components/PageHead.jsx';
-import Pill from '../components/Pill.jsx';
 import Select from '../components/Select.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { COMPANY_SIZE_OPTIONS, REFERRAL_SOURCE_OPTIONS, formatWhen } from '../lib/format.js';
@@ -58,7 +57,7 @@ export default function Settings() {
         email: draft.email.trim(),
         phone: draft.phone.trim(),
       });
-      setSaved('已保存');
+      setSaved('已经保存好了');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -68,7 +67,7 @@ export default function Settings() {
 
   return (
     <main className="stage">
-      <PageHead title="账号">用户名、角色和密码不能在这里改。</PageHead>
+      <PageHead title="我的账号">你可以在这里修改个人资料。用户名、角色和密码暂时不能自己改。</PageHead>
       <section className="panel profile">
         <dl>
           <div>
@@ -77,18 +76,10 @@ export default function Settings() {
           </div>
           <div>
             <dt>角色</dt>
-            <dd>
-              <Pill tone={user?.role === 'admin' ? 'blue' : 'muted'}>{user?.role === 'admin' ? '管理员' : '用户'}</Pill>
-            </dd>
+            <dd>{user?.role === 'admin' ? '管理员' : '试用者'}</dd>
           </div>
           <div>
-            <dt>状态</dt>
-            <dd>
-              <Pill tone={user?.active === false ? 'muted' : 'sage'}>{user?.active === false ? '已禁用' : '启用'}</Pill>
-            </dd>
-          </div>
-          <div>
-            <dt>创建时间</dt>
+            <dt>注册时间</dt>
             <dd>{user?.created_at ? formatWhen(user.created_at) : '—'}</dd>
           </div>
         </dl>
@@ -124,9 +115,9 @@ export default function Settings() {
             />
           </div>
           <div className="field">
-            <span className="field__name">了解渠道</span>
+            <span className="field__name">从哪里知道我们的</span>
             <Select
-              aria-label="了解渠道"
+              aria-label="从哪里知道我们的"
               value={draft.referral_source}
               onChange={(value) => {
                 setDraft((current) => ({ ...current, referral_source: value }));
@@ -135,8 +126,8 @@ export default function Settings() {
               options={REFERRAL_SOURCE_OPTIONS}
             />
           </div>
-          <Field label="试用场景" wide>
-            <input value={draft.use_case} onChange={setField('use_case')} maxLength={120} placeholder="例如：内部提效 / 客户演示 / 技术选型" />
+          <Field label="打算用来做什么" wide>
+            <input value={draft.use_case} onChange={setField('use_case')} maxLength={120} placeholder="比如团队内部使用，或者给客户做演示" />
           </Field>
           <Field label="简介" wide>
             <textarea value={draft.bio} onChange={setField('bio')} maxLength={200} rows={3} />
@@ -147,7 +138,7 @@ export default function Settings() {
             </p>
           ) : null}
           {saved ? <p className="note wide">{saved}</p> : null}
-          <div className="actions">
+          <div className="wide flex justify-end">
             <button className="btn btn--primary" type="submit" disabled={pending}>
               {pending ? '正在保存' : '保存'}
             </button>

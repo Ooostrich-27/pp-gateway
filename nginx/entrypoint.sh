@@ -89,36 +89,66 @@ copy_live() {
   chmod 644 "$LIVE/upstreams.conf" "$LIVE/locations.conf" || true
 }
 
+ready_field() {
+  sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$STAGING/READY.json" 2>/dev/null | head -n 1
+}
+
+report() {
+  # generation 和 ok 相邻，冒烟按这个顺序找。attempt 原样带回，Rust 靠它分清是不是这一次的结果。
+  if [ "$1" = "true" ]; then
+    write_status "$(printf '{"generation":"%s","ok":true,"attempt":"%s"}' "$generation" "$attempt")"
+  else
+    write_status "$(printf '{"generation":"%s","ok":false,"attempt":"%s","error":"Nginx 没有接受这份配置"}' "$generation" "$attempt")"
+  fi
+}
+
+restore_live() {
+  cp -f "$LIVE.bak/upstreams.conf" "$LIVE/upstreams.conf"
+  cp -f "$LIVE.bak/locations.conf" "$LIVE/locations.conf"
+}
+
+# 正在用的那一代，和上一次处理过的请求。
+LIVE_GENERATION=''
+LAST_REQUEST=''
+
 reload_once() {
   if [ ! -f "$STAGING/READY.json" ]; then
     return 0
   fi
-  generation=$(sed -n 's/.*"generation": *"\([^"]*\)".*/\1/p' "$STAGING/READY.json" | head -n 1)
-  [ -n "$generation" ] || return 0
-  if [ -f "$LIVE/status.json" ]; then
-    current=$(sed -n 's/.*"generation": *"\([^"]*\)".*/\1/p' "$LIVE/status.json" | head -n 1)
-    ok=$(sed -n 's/.*"ok": *\([a-z]*\).*/\1/p' "$LIVE/status.json" | head -n 1)
-    # 同一代并且上次已经成功才跳过。ok 为 false 时再跑 nginx -t。
-    if [ "$current" = "$generation" ] && [ "$ok" = "true" ]; then
-      return 0
-    fi
-  fi
+  generation=$(ready_field generation)
+  attempt=$(ready_field attempt)
   case "$generation" in
     '' | *[!a-z0-9-]*)
       return 0
       ;;
   esac
+  case "$attempt" in
+    *[!0-9]*) attempt='' ;;
+  esac
+  # 一次请求只处理一次。被拒绝的配置留在 staging 里，不能每轮都重载。要重试由 Rust 换一个 attempt。
+  if [ "$generation/$attempt" = "$LAST_REQUEST" ]; then
+    return 0
+  fi
+  LAST_REQUEST="$generation/$attempt"
+  if [ "$generation" = "$LIVE_GENERATION" ]; then
+    report true
+    return 0
+  fi
   cp -f "$LIVE/upstreams.conf" "$LIVE.bak/upstreams.conf"
   cp -f "$LIVE/locations.conf" "$LIVE.bak/locations.conf"
   copy_live
   printf 'location = /internal/generation/%s { allow 127.0.0.1; deny all; return 200 "pp-gateway-generation:%s"; }\n' "$generation" "$generation" >> "$LIVE/locations.conf"
-  if nginx -t -c "$CONF" && nginx -s reload -c "$CONF" && wait_for_generation "$generation"; then
-    write_status "$(printf '{"generation":"%s","ok":true}' "$generation")"
+  if ! nginx -t -c "$CONF"; then
+    # 还没有重载过，进程里仍是旧配置，把文件换回来就够了。
+    restore_live
+    report false
+  elif nginx -s reload -c "$CONF" && wait_for_generation "$generation"; then
+    LIVE_GENERATION=$generation
+    report true
   else
-    cp -f "$LIVE.bak/upstreams.conf" "$LIVE/upstreams.conf"
-    cp -f "$LIVE.bak/locations.conf" "$LIVE/locations.conf"
+    restore_live
     nginx -t -c "$CONF" && nginx -s reload -c "$CONF" || true
-    write_status "$(printf '{"generation":"%s","ok":false,"error":"Nginx 没有接受这份配置"}' "$generation")"
+    report false
   fi
 }
 

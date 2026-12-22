@@ -1,0 +1,40 @@
+/*
+ * 样式入口。后面的层压过前面的层，所以 Tailwind 类名总能覆盖控件和旧页面样式。
+ * controls 是控件，pages 是还没改成 Tailwind 的页面。新页面直接用类名写，不要再往 pages 里加。
+ */
+@layer theme, base, controls, pages, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import './base.css' layer(base);
+@import './fonts.css';
+@import './controls.css' layer(controls);
+@import './global.css' layer(pages);
+@import './site.css' layer(pages);
+@import './trial.css' layer(pages);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* 颜色的值在 base.css。先清掉 Tailwind 自带的色板，免得混进冷灰和蓝色。 */
+@theme inline {
+  --color-*: initial;
+  --color-room: var(--room);
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-sage: var(--sage);
+  --color-amber: var(--amber);
+  --color-danger: var(--danger);
+  --color-line: var(--hair);
+  --color-line-soft: var(--hair-row);
+
+  --font-sans: var(--sans);
+  --font-display: var(--display);
+  --font-mono: var(--mono);
+
+  --text-note: 13px;
+  --text-note--line-height: 1.55;
+}

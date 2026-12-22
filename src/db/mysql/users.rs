@@ -379,6 +379,43 @@ impl Db {
         Ok(view)
     }
 
+    /// 换密码并结束会话，返回删掉的会话哈希。`keep` 是要留下的那一个，自己改密码时不用重新登录。
+    pub async fn set_password(
+        &self,
+        id: i64,
+        password_hash: &str,
+        keep: Option<&str>,
+    ) -> AppResult<Vec<String>> {
+        let keep = keep.unwrap_or("");
+        let mut tx = self.pool.begin().await.map_err(internal)?;
+        let updated = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+            .bind(password_hash)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?
+            .rows_affected();
+        if updated == 0 {
+            return Err(ApiError::NotFound("用户不存在".to_string()));
+        }
+        let hashes: Vec<String> = sqlx::query_scalar(
+            "SELECT token_hash FROM sessions WHERE user_id = ? AND token_hash <> ?",
+        )
+        .bind(id)
+        .bind(keep)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(internal)?;
+        sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?")
+            .bind(id)
+            .bind(keep)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal)?;
+        tx.commit().await.map_err(internal)?;
+        Ok(hashes)
+    }
+
     pub async fn set_role(&self, id: i64, role: &str) -> AppResult<()> {
         let updated = sqlx::query("UPDATE users SET role = ? WHERE id = ?")
             .bind(role)

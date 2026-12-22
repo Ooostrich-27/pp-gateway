@@ -74,18 +74,6 @@ pub fn normalize_prefix(raw: &str) -> Result<String, String> {
     Ok(with_slash)
 }
 
-/// `/app-a` 覆盖 `/app-a` 和 `/app-a/...`，不覆盖 `/app-ab`。
-pub fn prefix_covers(prefix: &str, path: &str) -> bool {
-    let boundary = prefix.trim_end_matches('/');
-    if boundary.is_empty() {
-        return false;
-    }
-    path == boundary
-        || path
-            .strip_prefix(boundary)
-            .is_some_and(|rest| rest.starts_with('/'))
-}
-
 /// 一条前缀落在另一条里面时为真。`/app-a/` 和 `/app-ab/` 不冲突。
 pub fn prefixes_conflict(left: &str, right: &str) -> bool {
     let left = left.trim_end_matches('/');
@@ -116,7 +104,7 @@ pub fn first_conflicting_pair(prefixes: &[String]) -> Option<(String, String)> {
     None
 }
 
-/// 接受 Nginx 已经规范化的路径。仍含 `.`、`..`、反斜杠、连续斜杠时拒绝。
+/// 登录后要跳回的站内路径。含 `.`、`..`、反斜杠、连续斜杠时拒绝。
 pub fn request_path(original: &str) -> Option<&str> {
     let path = original.split(['?', '#']).next().unwrap_or(original);
     if path.is_empty() || !path.starts_with('/') || path.contains('\\') || path.contains("//") {
@@ -249,10 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn match_and_reject_before_cover() {
-        assert!(prefix_covers("/app-a/", "/app-a"));
-        assert!(prefix_covers("/app-a/", "/app-a/index"));
-        assert!(!prefix_covers("/app-a/", "/app-ab"));
+    fn unsafe_paths_are_rejected() {
         let reject = [
             "/app-a/../app-b/secret",
             "/app-a/%2e%2e/app-b",

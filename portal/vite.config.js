@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { previewApi } from './preview/server.js';
 
 export default defineConfig(({ mode }) => {
   const preview = mode === 'preview';
   return {
-    plugins: [react(), preview && previewApi()].filter(Boolean),
+    plugins: [tailwindcss(), react(), preview && previewApi()].filter(Boolean),
     base: '/',
     server: {
       host: '127.0.0.1',

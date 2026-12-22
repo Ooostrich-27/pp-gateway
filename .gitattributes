@@ -1,4 +1,4 @@
-# 文本用 LF。woff2 / png 保持二进制。
+# 文本统一用 LF，字体和图片按二进制处理。
 * text=auto eol=lf
 
 *.sh text eol=lf
@@ -21,3 +21,4 @@ Cargo.lock text eol=lf
 
 *.woff2 binary
 *.png binary
+*.webp binary

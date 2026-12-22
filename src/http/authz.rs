@@ -9,9 +9,7 @@ use axum::{
 
 use crate::{
     auth::{hash_token, read_cookie, AuthzCacheInsert},
-    domain::{
-        match_app_list, request_path, same_prefix, utc_datetime_to_unix, AppView, SessionAccess,
-    },
+    domain::{same_prefix, utc_datetime_to_unix, AppView, SessionAccess},
     error::{ApiError, AppResult},
     state::AppState,
 };
@@ -27,32 +25,20 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap) -> AppRes
         return Err(ApiError::Forbidden("内部令牌无效".to_string()));
     }
 
-    let original = headers
-        .get("x-original-uri")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
-    let Some(path) = request_path(original) else {
-        return Err(ApiError::Forbidden("未登记的路径".to_string()));
-    };
+    // 路径由 Nginx 匹配，也由它决定转给哪个上游。这里只认命中的前缀，不再解析一遍原始路径。
     let gateway_app = headers
         .get("x-gateway-app")
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    if request_path(gateway_app).is_none() {
-        return Err(ApiError::Forbidden("未登记的路径".to_string()));
-    }
     let apps = Arc::clone(
         &state
             .apps
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
     );
-    let Some(app) = match_app(&apps, path) else {
+    let Some(app) = registered_app(&apps, gateway_app) else {
         return Err(ApiError::Forbidden("未登记的路径".to_string()));
     };
-    if !same_prefix(&app.path_prefix, gateway_app) {
-        return Err(ApiError::Forbidden("未登记的路径".to_string()));
-    }
 
     let Some(token) = read_cookie(&headers, &state.config.cookie_name) else {
         return Err(ApiError::Unauthorized("请先登录".to_string()));
@@ -66,9 +52,9 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap) -> AppRes
     }
     if let Some(cached) = state.authz_cache.get(&token_hash, app.id) {
         if !cached.allowed {
-            return Err(ApiError::Forbidden("没有该试用权限".to_string()));
+            return Err(ApiError::Forbidden("你还没有开通这个原型".to_string()));
         }
-        note_allow(&state, cached.user_id, app.id);
+        state.record_usage(cached.user_id, app.id);
         return Ok(allow_response(cached.user_id, &cached.role, &app.slug));
     }
     let cache_generation = state.authz_cache.generation();
@@ -91,11 +77,16 @@ pub async fn decide(State(state): State<AppState>, headers: HeaderMap) -> AppRes
         expected_generation: cache_generation,
     });
     if !allowed {
-        note_no_grant(&state, user.id, app.id, client_ip(&headers));
-        return Err(ApiError::Forbidden("没有该试用权限".to_string()));
+        let reason = if user.has_grant == 0 {
+            "no_grant"
+        } else {
+            "expired"
+        };
+        note_deny(&state, user.id, app.id, reason, client_ip(&headers));
+        return Err(ApiError::Forbidden("你还没有开通这个原型".to_string()));
     }
 
-    note_allow(&state, user.id, app.id);
+    state.record_usage(user.id, app.id);
     Ok(allow_response(user.id, &user.role, &app.slug))
 }
 
@@ -129,8 +120,9 @@ fn remaining_until(expiry_unix: i64, now: SystemTime) -> Option<Duration> {
     Some(expiry.duration_since(now).unwrap_or(Duration::ZERO))
 }
 
-pub fn match_app<'a>(apps: &'a [AppView], original_uri: &str) -> Option<&'a AppView> {
-    match_app_list(apps, original_uri)
+fn registered_app<'a>(apps: &'a [AppView], gateway_app: &str) -> Option<&'a AppView> {
+    apps.iter()
+        .find(|app| same_prefix(&app.path_prefix, gateway_app))
 }
 
 /// 管理员不看授权行。其他人要有未到期的授权。
@@ -155,7 +147,16 @@ fn session_token_shape(token: &str) -> bool {
             .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
-fn note_no_grant(state: &AppState, user_id: i64, app_id: i64, ip: Option<String>) {
+fn note_deny(
+    state: &AppState,
+    user_id: i64,
+    app_id: i64,
+    reason: &'static str,
+    ip: Option<String>,
+) {
+    if !state.deny_dedup.first_in_window(user_id, app_id) {
+        return;
+    }
     let db = Arc::clone(&state.db);
     tokio::spawn(async move {
         if let Err(error) = db
@@ -164,24 +165,12 @@ fn note_no_grant(state: &AppState, user_id: i64, app_id: i64, ip: Option<String>
                 None,
                 Some(app_id),
                 "authz_deny",
-                Some("no_grant"),
+                Some(reason),
                 ip.as_deref(),
             )
             .await
         {
             tracing::warn!(%error, "authz_deny event");
-        }
-    });
-}
-
-fn note_allow(state: &AppState, user_id: i64, app_id: i64) {
-    let record_allow_event = state
-        .allow_tracker
-        .should_record_daily_allow(user_id, app_id);
-    let db = Arc::clone(&state.db);
-    tokio::spawn(async move {
-        if let Err(error) = db.touch_usage(user_id, app_id, record_allow_event).await {
-            tracing::warn!(%error, "app_usage");
         }
     });
 }
@@ -200,7 +189,7 @@ fn token_eq(expected: &str, got: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{match_app, remaining_until, trial_allowed};
+    use super::{registered_app, remaining_until, trial_allowed};
     use crate::domain::{AppView, SessionAccess};
     use std::time::{Duration, SystemTime};
 
@@ -216,21 +205,19 @@ mod tests {
     }
 
     #[test]
-    fn longest_prefix_wins_regardless_of_order() {
+    fn only_the_exact_registered_prefix_matches() {
         let apps = vec![app(1, "/app-a/"), app(2, "/app-ab/")];
         assert_eq!(
-            match_app(&apps, "/app-ab/x?q=1").map(|item| item.id),
-            Some(2)
-        );
-        assert_eq!(match_app(&apps, "/app-a").map(|item| item.id), Some(1));
-        assert!(match_app(&apps, "/other").is_none());
-        assert!(match_app(&[app(1, "/app-a")], "/app-ab").is_none());
-        assert_eq!(
-            match_app(&[app(1, "/app-a")], "/app-a/index").map(|item| item.id),
+            registered_app(&apps, "/app-a/").map(|item| item.id),
             Some(1)
         );
-        assert!(match_app(&apps, "/app-a/../app-b/secret").is_none());
-        assert!(match_app(&apps, "/app-a/%2e%2e/app-b").is_none());
+        assert_eq!(
+            registered_app(&apps, "/app-ab/").map(|item| item.id),
+            Some(2)
+        );
+        for prefix in ["", "/", "/other/", "/app-a/x", "/app-a/../app-ab/"] {
+            assert!(registered_app(&apps, prefix).is_none(), "{prefix}");
+        }
     }
 
     fn access(
